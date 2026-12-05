@@ -344,7 +344,12 @@ fun TorrentDetailsScreen(
                         session = session,
                         destinationPath = torrentItem.destinationPath,
                         isTorrentComplete = isComplete,
-                        isFetchingMetadata = sessionState == TorrentState.FETCHING_METADATA
+                        isFetchingMetadata = sessionState == TorrentState.FETCHING_METADATA,
+                        onSetFilePriority = { fileIdx, nextPriority ->
+                            scope.launch {
+                                repository.setFilePriority(torrentItem.torrentId, fileIdx, nextPriority)
+                            }
+                        }
                     )
                     2 -> PeersTab(peers)
                     3 -> TrackersTab(trackers, session)
@@ -985,7 +990,8 @@ fun FilesTab(
     session: com.nutorrent.torrent.download.TorrentSession? = null,
     destinationPath: String = "",
     isTorrentComplete: Boolean = false,
-    isFetchingMetadata: Boolean = false
+    isFetchingMetadata: Boolean = false,
+    onSetFilePriority: (Int, FilePriority) -> Unit = { _, _ -> }
 ) {
     if (files.isEmpty()) {
         Box(
@@ -1118,7 +1124,10 @@ fun FilesTab(
                             destinationPath = destinationPath,
                             isTorrentComplete = isTorrentComplete,
                             isNested = true,
-                            onPriorityChanged = { prioritiesVersion++ }
+                            onPriorityChanged = { nextPriority ->
+                                onSetFilePriority(file.index, nextPriority)
+                                prioritiesVersion++
+                            }
                         )
                     }
                 }
@@ -1132,7 +1141,10 @@ fun FilesTab(
                         destinationPath = destinationPath,
                         isTorrentComplete = isTorrentComplete,
                         isNested = false,
-                        onPriorityChanged = { prioritiesVersion++ }
+                        onPriorityChanged = { nextPriority ->
+                            onSetFilePriority(file.index, nextPriority)
+                            prioritiesVersion++
+                        }
                     )
                 }
             }
@@ -1148,7 +1160,7 @@ private fun FileItemRow(
     destinationPath: String = "",
     isTorrentComplete: Boolean = false,
     isNested: Boolean,
-    onPriorityChanged: () -> Unit
+    onPriorityChanged: (FilePriority) -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val priority = if (file.index in priorities.indices) priorities[file.index] else FilePriority.NORMAL
@@ -1284,8 +1296,7 @@ private fun FileItemRow(
                             FilePriority.LOW -> FilePriority.DO_NOT_DOWNLOAD
                             FilePriority.DO_NOT_DOWNLOAD -> FilePriority.NORMAL
                         }
-                        session?.pieceManager?.setFilePriority(file.index, nextPriority)
-                        onPriorityChanged()
+                        onPriorityChanged(nextPriority)
                     }
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             ) {

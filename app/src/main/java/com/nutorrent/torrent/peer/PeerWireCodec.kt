@@ -23,15 +23,15 @@ object PeerWireCodec {
         output.flush()
     }
 
-    fun readMessage(input: InputStream): PeerMessage {
+    fun readMessage(input: InputStream, maxMessageLength: Int = PeerMessage.MAX_MESSAGE_LENGTH): PeerMessage {
         val length = readInt(input)
 
         if (length == 0) {
             return PeerMessage.KeepAlive
         }
 
-        if (length < 0 || length > PeerMessage.MAX_MESSAGE_LENGTH) {
-            throw AppError.InvalidTorrent("Peer sent invalid message length: $length (max: ${PeerMessage.MAX_MESSAGE_LENGTH})")
+        if (length < 0 || length > maxMessageLength) {
+            throw AppError.InvalidTorrent("Peer sent invalid message length: $length (max: $maxMessageLength)")
         }
 
         val id = input.read()

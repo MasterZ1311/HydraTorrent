@@ -2,6 +2,7 @@ package com.nutorrent.torrent.download
 
 import com.nutorrent.core.model.AppError
 import com.nutorrent.core.model.BlockRequest
+import com.nutorrent.core.model.FilePriority
 import com.nutorrent.core.model.PauseReason
 import com.nutorrent.core.model.PeerBitfield
 import com.nutorrent.core.model.PeerStateInfo
@@ -14,6 +15,7 @@ import com.nutorrent.core.util.LogCategory
 import com.nutorrent.data.storage.FastResumeData
 import com.nutorrent.data.storage.FastResumeManager
 import com.nutorrent.data.storage.TorrentStorage
+import com.nutorrent.torrent.peer.MetadataMessage
 import com.nutorrent.torrent.peer.PeerConnection
 import com.nutorrent.torrent.peer.PeerConnectionListener
 import com.nutorrent.torrent.peer.PeerConnectionManager
@@ -26,6 +28,7 @@ import com.nutorrent.torrent.tracker.TrackerClient
 import com.nutorrent.torrent.tracker.TrackerEvent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +37,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 class TorrentSession(
@@ -45,8 +50,13 @@ class TorrentSession(
     val bandwidthManager: com.nutorrent.torrent.network.BandwidthManager? = null,
     val dhtNode: com.nutorrent.torrent.dht.DhtNode? = null,
     val listenPort: Int = 6881,
-    val initialPeers: Collection<com.nutorrent.core.model.PeerEndpoint> = emptyList()
+    val initialPeers: Collection<com.nutorrent.core.model.PeerEndpoint> = emptyList(),
+    val rawInfoBytes: ByteArray? = null
 ) {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val trackerDispatcher = Dispatchers.IO.limitedParallelism(8)
+    private val nextAnnounceDueMs = ConcurrentHashMap<String, Long>()
+    private val trackerFailures = ConcurrentHashMap<String, Int>()
     private val ourPeerId = PeerIdGenerator.generate()
     val pieceManager = PieceManager(metadata)
     val uploadManager = UploadManager(metadata, storage, pieceManager, bandwidthManager = bandwidthManager)
@@ -60,6 +70,30 @@ class TorrentSession(
         }
 
     fun availableVerifiedRange(fileIndex: Int): Long = pieceManager.availableVerifiedRange(fileIndex)
+
+    fun applySelectedFiles(selectedIndices: Set<Int>?) {
+        if (selectedIndices == null) {
+            for (file in metadata.files) {
+                pieceManager.setFilePriority(file.index, FilePriority.NORMAL)
+            }
+            storage.selectedFileIndices = null
+            return
+        }
+        for (file in metadata.files) {
+            val priority = if (selectedIndices.contains(file.index)) FilePriority.NORMAL else FilePriority.DO_NOT_DOWNLOAD
+            pieceManager.setFilePriority(file.index, priority)
+        }
+        storage.selectedFileIndices = selectedIndices
+    }
+
+    fun setFilePriority(fileIndex: Int, priority: FilePriority) {
+        pieceManager.setFilePriority(fileIndex, priority)
+        val priorities = pieceManager.getFilePriorities()
+        val selected = priorities.mapIndexedNotNull { idx, p ->
+            if (p != FilePriority.DO_NOT_DOWNLOAD) idx else null
+        }.toSet()
+        storage.selectedFileIndices = if (selected.size >= metadata.files.size) null else selected
+    }
 
     private val _state = MutableStateFlow(TorrentState.QUEUED)
     val state: StateFlow<TorrentState> = _state.asStateFlow()
@@ -100,7 +134,16 @@ class TorrentSession(
     val peers: StateFlow<List<PeerStateInfo>> = _peers.asStateFlow()
 
     private val _trackers = MutableStateFlow<List<TrackerInfo>>(
-        (metadata.announceList + com.nutorrent.torrent.metadata.MagnetMetadataFetcher.FALLBACK_TRACKERS + com.nutorrent.torrent.tracker.CommunityTrackersSync.getCachedTrackers()).distinct().map { TrackerInfo(url = it) }
+        if (metadata.isPrivate) {
+            metadata.announceList.distinct().map { TrackerInfo(url = it) }
+        } else {
+            (
+                metadata.announceList +
+                com.nutorrent.torrent.metadata.MagnetMetadataFetcher.FALLBACK_TRACKERS +
+                com.nutorrent.torrent.tracker.CommunityTrackersSync.getCachedTrackers()
+                    .filterNot { it.startsWith("wss://", ignoreCase = true) }
+            ).distinct().map { TrackerInfo(url = it) }
+        }
     )
     val trackers: StateFlow<List<TrackerInfo>> = _trackers.asStateFlow()
 
@@ -199,42 +242,61 @@ class TorrentSession(
 
         override fun onPieceBlock(peer: PeerConnection, pieceIndex: Int, begin: Int, block: ByteArray) {
             totalRawDownloadedBytes.addAndGet(block.size.toLong())
-            val verifiedResult = pieceManager.onBlockReceived(pieceIndex, begin, block)
+            if (pieceManager.isEndGame()) {
+                peerManager.broadcastCancel(BlockRequest(pieceIndex, begin, block.size), exceptEndpoint = peer.endpoint)
+            }
+            val pendingVerification = pieceManager.onBlockReceivedForAsyncVerify(pieceIndex, begin, block)
 
-            if (verifiedResult != null) {
-                // Write piece asynchronously to storage
-                scope.launch(Dispatchers.IO) {
-                    try {
-                        storage.writePiece(verifiedResult.globalOffset, verifiedResult.verifiedData)
-                        pieceManager.onPieceWritten(verifiedResult.pieceIndex, verifiedResult.verifiedData.size)
-                        Lg.i(LogCategory.STORAGE, "[STORAGE] piece=${verifiedResult.pieceIndex} written")
-                        updateProgressSnapshot()
-                        peerManager.broadcastHave(verifiedResult.pieceIndex)
-
-                        if (pieceManager.isComplete()) {
-                            onDownloadCompleted()
-                        } else if (pieceManager.completedPiecesCount % 10 == 0) {
-                            FastResumeManager.save(
-                                FastResumeData(
-                                    infoHash = metadata.torrentId.hex,
-                                    isComplete = false,
-                                    completedPieces = pieceManager.completedPiecesCount,
-                                    totalPieces = metadata.piecesCount,
-                                    verifiedBytes = pieceManager.verifiedBytes,
-                                    totalBytes = metadata.totalLength,
-                                    bitfield = pieceManager.ourBitfield.bytes.clone()
-                                )
-                            )
-                        }
-                    } catch (e: AppError) {
-                        pieceManager.onPieceWriteFailed(verifiedResult.pieceIndex)
-                        Lg.e(LogCategory.STORAGE, "Storage error writing piece ${verifiedResult.pieceIndex}: ${e.userMessage}", e)
-                        setError(e)
+            if (pendingVerification != null) {
+                // Verify SHA-1 off the synchronized PieceManager lock, then write to storage
+                scope.launch(Dispatchers.Default) {
+                    val computedHash = try {
+                        MessageDigest.getInstance("SHA-1").digest(pendingVerification.pieceData)
                     } catch (e: Throwable) {
-                        pieceManager.onPieceWriteFailed(verifiedResult.pieceIndex)
-                        Lg.e(LogCategory.STORAGE, "Failed writing piece ${verifiedResult.pieceIndex}", e)
-                        val appError = AppError.fromThrowable(e, storage.getAvailableSpace(), metadata.totalLength)
-                        setError(appError)
+                        pieceManager.onPieceVerificationFailed(pendingVerification.pieceIndex)
+                        return@launch
+                    }
+                    if (!MessageDigest.isEqual(computedHash, pendingVerification.expectedHash)) {
+                        Lg.w(LogCategory.PIECE, "[VERIFY] piece=${pendingVerification.pieceIndex} FAIL")
+                        pieceManager.onPieceVerificationFailed(pendingVerification.pieceIndex)
+                        for (activePeer in peerManager.getActiveConnections()) {
+                            requestWorkForPeer(activePeer)
+                        }
+                        return@launch
+                    }
+                    kotlinx.coroutines.withContext(Dispatchers.IO) {
+                        try {
+                            storage.writePiece(pendingVerification.globalOffset, pendingVerification.pieceData)
+                            pieceManager.onPieceWritten(pendingVerification.pieceIndex, pendingVerification.pieceData.size)
+                            Lg.i(LogCategory.STORAGE, "[STORAGE] piece=${pendingVerification.pieceIndex} written")
+                            updateProgressSnapshot()
+                            peerManager.broadcastHave(pendingVerification.pieceIndex)
+
+                            if (pieceManager.isComplete()) {
+                                onDownloadCompleted()
+                            } else if (pieceManager.completedPiecesCount % 10 == 0) {
+                                FastResumeManager.save(
+                                    FastResumeData(
+                                        infoHash = metadata.torrentId.hex,
+                                        isComplete = false,
+                                        completedPieces = pieceManager.completedPiecesCount,
+                                        totalPieces = metadata.piecesCount,
+                                        verifiedBytes = pieceManager.verifiedBytes,
+                                        totalBytes = metadata.totalLength,
+                                        bitfield = pieceManager.ourBitfield.bytes.clone()
+                                    )
+                                )
+                            }
+                        } catch (e: AppError) {
+                            pieceManager.onPieceWriteFailed(pendingVerification.pieceIndex)
+                            Lg.e(LogCategory.STORAGE, "Storage error writing piece ${pendingVerification.pieceIndex}: ${e.userMessage}", e)
+                            setError(e)
+                        } catch (e: Throwable) {
+                            pieceManager.onPieceWriteFailed(pendingVerification.pieceIndex)
+                            Lg.e(LogCategory.STORAGE, "Failed writing piece ${pendingVerification.pieceIndex}", e)
+                            val appError = AppError.fromThrowable(e, storage.getAvailableSpace(), metadata.totalLength)
+                            setError(appError)
+                        }
                     }
                 }
             }
@@ -243,9 +305,28 @@ class TorrentSession(
         }
 
         override fun onPexMessage(peer: PeerConnection, payload: ByteArray) {
+            if (metadata.isPrivate) return
             val pex = PexMessage.parse(payload) ?: return
-            if (pex.added.isNotEmpty()) {
-                peerManager.addPeers(pex.added)
+            if (pex.allAdded.isNotEmpty()) {
+                peerManager.addPeers(pex.allAdded)
+            }
+        }
+
+        override fun onMetadataMessage(peer: PeerConnection, message: MetadataMessage) {
+            if (message is MetadataMessage.Request) {
+                val info = rawInfoBytes
+                if (info == null) {
+                    peer.sendMetadataReject(message.piece)
+                    return
+                }
+                val start = message.piece * MetadataMessage.BLOCK_SIZE
+                if (message.piece < 0 || start >= info.size) {
+                    peer.sendMetadataReject(message.piece)
+                    return
+                }
+                val end = minOf(info.size, start + MetadataMessage.BLOCK_SIZE)
+                val slice = info.copyOfRange(start, end)
+                peer.sendMetadataData(message.piece, info.size, slice)
             }
         }
 
@@ -271,7 +352,9 @@ class TorrentSession(
             scope = scope,
             maxConnections = maxPeerConnections,
             listener = peerListener,
-            bandwidthManager = bandwidthManager
+            bandwidthManager = bandwidthManager,
+            isPrivate = metadata.isPrivate,
+            localMetadataSize = rawInfoBytes?.size
         )
         if (initialPeers.isNotEmpty()) {
             peerManager.addPeers(initialPeers.toList())
@@ -326,12 +409,17 @@ class TorrentSession(
 
             // Synchronously determine and set the active state so the UI and engine immediately reflect it without delay
             val cachedResume = FastResumeManager.load(metadata.torrentId.hex)
-            val isAlreadyComplete = cachedResume?.isComplete == true || pieceManager.isComplete() || _state.value == TorrentState.SEEDING || _state.value == TorrentState.COMPLETED
+            val isFullyCompleted = (cachedResume?.isComplete == true && cachedResume.completedPieces == metadata.piecesCount) ||
+                (pieceManager.isComplete() && pieceManager.completedPiecesCount == metadata.piecesCount) ||
+                _state.value == TorrentState.SEEDING ||
+                _state.value == TorrentState.COMPLETED
 
-            val targetState = if (isAlreadyComplete) {
+            val targetState = if (isFullyCompleted) {
                 fastResumeSeeding()
                 TorrentState.SEEDING
-            } else if (cachedResume != null && !cachedResume.isComplete && (cachedResume.completedPieces > 0 || pieceManager.completedPiecesCount > 0)) {
+            } else if (pieceManager.isComplete() && pieceManager.completedPiecesCount > 0) {
+                TorrentState.SEEDING
+            } else if (cachedResume != null && (cachedResume.completedPieces > 0 || pieceManager.completedPiecesCount > 0)) {
                 if (pieceManager.completedPiecesCount == 0 && cachedResume.bitfield.isNotEmpty()) {
                     pieceManager.restoreFromBitfield(cachedResume.bitfield)
                 }
@@ -340,7 +428,7 @@ class TorrentSession(
                     verifiedBytes = pieceManager.verifiedBytes,
                     completedPieces = pieceManager.completedPiecesCount
                 )
-                TorrentState.DISCOVERING_PEERS
+                if (pieceManager.isComplete()) TorrentState.SEEDING else TorrentState.DISCOVERING_PEERS
             } else {
                 // New torrent or uncached: start directly in DISCOVERING_PEERS without flashing VERIFYING
                 _verificationProgress.value = 1f
@@ -348,7 +436,7 @@ class TorrentSession(
             }
 
             _state.value = targetState
-            StartPlan(targetState, cachedResume, isAlreadyComplete)
+            StartPlan(targetState, cachedResume, isFullyCompleted)
         }
 
         if (plan == null) return
@@ -517,19 +605,21 @@ class TorrentSession(
                     val isDownloading = _state.value == TorrentState.DOWNLOADING || _state.value == TorrentState.DISCOVERING_PEERS
                     val isStalledOrLow = isDownloading && (_progress.value.downloadSpeedBps == 0L || peerManager.activeCount < 8)
 
-                    // Re-announce: if low peers, every 15s (6 cycles of 2.5s); otherwise every ~30s-60s
-                    val announceCadence = if (isLowPeers) 6 else 12
-                    if (isStalledOrLow && loopCounter % announceCadence == 0) {
-                        launch { announceToTrackers(TrackerEvent.REGULAR) }
-                        queryDhtForPeers()
-                    } else if (loopCounter % 12 == 0) {
-                        if (peerManager.activeCount < 5) {
-                            launch { announceToTrackers(TrackerEvent.REGULAR) }
-                            queryDhtForPeers()
-                        }
+                    // Respect tracker intervalSeconds / minIntervalSeconds instead of spamming every 15s
+                    if (isStalledOrLow && loopCounter % 12 == 0) {
+                        launch { announceToTrackers(TrackerEvent.REGULAR, forceAll = false) }
+                        if (!metadata.isPrivate) queryDhtForPeers()
+                    } else if (_state.value == TorrentState.SEEDING && loopCounter % 24 == 0) {
+                        launch { announceToTrackers(TrackerEvent.REGULAR, forceAll = false) }
                     }
-                    if (loopCounter % 20 == 0) {
-                        peerManager.broadcastPex(PexMessage(added = peerManager.getConnectedEndpoints()))
+                    if (!metadata.isPrivate && loopCounter % 20 == 0) {
+                        val endpoints = peerManager.getConnectedEndpoints()
+                        peerManager.broadcastPex(
+                            PexMessage(
+                                added = endpoints.filterNot { it.isIpv6 },
+                                added6 = endpoints.filter { it.isIpv6 }
+                            )
+                        )
                     }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -614,20 +704,27 @@ class TorrentSession(
         }
     }
 
-    internal suspend fun announceToTrackers(event: TrackerEvent) {
+    internal suspend fun announceToTrackers(event: TrackerEvent, forceAll: Boolean = event != TrackerEvent.REGULAR) {
         val currentTrackers = _trackers.value
         val updatedTrackers = currentTrackers.toMutableList()
+        val now = System.currentTimeMillis()
 
         kotlinx.coroutines.coroutineScope {
             currentTrackers.forEachIndexed { idx, trackerInfo ->
-                if (trackerInfo.url.startsWith("http://", ignoreCase = true) ||
-                    trackerInfo.url.startsWith("https://", ignoreCase = true) ||
-                    trackerInfo.url.startsWith("udp://", ignoreCase = true)
+                val url = trackerInfo.url
+                if (!forceAll) {
+                    val dueAt = nextAnnounceDueMs[url] ?: 0L
+                    if (now < dueAt) return@forEachIndexed
+                }
+
+                if (url.startsWith("http://", ignoreCase = true) ||
+                    url.startsWith("https://", ignoreCase = true) ||
+                    url.startsWith("udp://", ignoreCase = true)
                 ) {
-                    launch(Dispatchers.IO) {
+                    launch(trackerDispatcher) {
                         try {
                             val req = TrackerAnnounceRequest(
-                                trackerUrl = trackerInfo.url,
+                                trackerUrl = url,
                                 infoHash = metadata.torrentId.bytes,
                                 peerId = ourPeerId,
                                 port = listenPort,
@@ -638,6 +735,13 @@ class TorrentSession(
                                 event = event
                             )
                             val resp = trackerClient.announce(req)
+                            trackerFailures.remove(url)
+                            val minIntervalSec = maxOf(
+                                resp.minIntervalSeconds ?: 60,
+                                resp.intervalSeconds.coerceAtLeast(60)
+                            ).coerceAtMost(3600)
+                            nextAnnounceDueMs[url] = System.currentTimeMillis() + minIntervalSec * 1000L
+
                             if (resp.seeders != null && resp.seeders >= 0) {
                                 trackerReportedSeeds = resp.seeders
                             }
@@ -652,11 +756,15 @@ class TorrentSession(
                                 _trackers.value = updatedTrackers.toList()
                             }
                             if (resp.peers.isNotEmpty()) {
-                                Lg.i(LogCategory.TRACKER, "Tracker ${trackerInfo.url} returned ${resp.peers.size} peers for ${metadata.name}")
+                                Lg.i(LogCategory.TRACKER, "Tracker $url returned ${resp.peers.size} peers for ${metadata.name}")
                                 peerManager.addPeers(resp.peers)
                             }
                         } catch (e: Exception) {
-                            Lg.w(LogCategory.TRACKER, "Announce failed to ${trackerInfo.url}: ${e.message}")
+                            val failCount = (trackerFailures[url] ?: 0) + 1
+                            trackerFailures[url] = failCount
+                            val backoffMs = minOf(600_000L, 60_000L * (1L shl minOf(failCount - 1, 3)))
+                            nextAnnounceDueMs[url] = System.currentTimeMillis() + backoffMs
+                            Lg.w(LogCategory.TRACKER, "Announce failed to $url: ${e.message}")
                             synchronized(updatedTrackers) {
                                 updatedTrackers[idx] = trackerInfo.copy(
                                     status = "Failed",
@@ -681,13 +789,14 @@ class TorrentSession(
 
     fun reannounce() {
         scope.launch(Dispatchers.IO) {
-            launch { announceToTrackers(TrackerEvent.REGULAR) }
+            launch { announceToTrackers(TrackerEvent.REGULAR, forceAll = true) }
             queryDhtForPeers()
             peerManager.reconnectIfNeeded()
         }
     }
 
     private fun queryDhtForPeers() {
+        if (metadata.isPrivate) return
         dhtNode?.let { dht ->
             scope.launch(Dispatchers.IO) {
                 try {
@@ -756,22 +865,23 @@ class TorrentSession(
     }
 
     private suspend fun onDownloadCompleted() {
+        val allPiecesComplete = pieceManager.completedPiecesCount == metadata.piecesCount
         setState(TorrentState.SEEDING)
         _lastError.value = null
         _progress.value = _progress.value.copy(
-            verifiedBytes = metadata.totalLength,
-            completedPieces = metadata.piecesCount,
+            verifiedBytes = if (allPiecesComplete) metadata.totalLength else pieceManager.verifiedBytes,
+            completedPieces = pieceManager.completedPiecesCount,
             downloadSpeedBps = 0L,
             etaSeconds = null
         )
-        Lg.i(LogCategory.ENGINE, "Torrent ${metadata.name} completed download. Now SEEDING to peers!")
+        Lg.i(LogCategory.ENGINE, "Torrent ${metadata.name} completed selected download (pieces=${pieceManager.completedPiecesCount}/${metadata.piecesCount}). Now SEEDING!")
         FastResumeManager.save(
             FastResumeData(
                 infoHash = metadata.torrentId.hex,
-                isComplete = true,
-                completedPieces = metadata.piecesCount,
+                isComplete = allPiecesComplete,
+                completedPieces = pieceManager.completedPiecesCount,
                 totalPieces = metadata.piecesCount,
-                verifiedBytes = metadata.totalLength,
+                verifiedBytes = if (allPiecesComplete) metadata.totalLength else pieceManager.verifiedBytes,
                 totalBytes = metadata.totalLength,
                 bitfield = pieceManager.ourBitfield.bytes.clone()
             )
@@ -867,7 +977,7 @@ class TorrentSession(
                     FastResumeManager.save(
                         FastResumeData(
                             infoHash = metadata.torrentId.hex,
-                            isComplete = true,
+                            isComplete = pieceManager.completedPiecesCount == metadata.piecesCount,
                             completedPieces = pieceManager.completedPiecesCount,
                             totalPieces = metadata.piecesCount,
                             verifiedBytes = pieceManager.verifiedBytes,
@@ -877,12 +987,13 @@ class TorrentSession(
                     )
                     setState(TorrentState.SEEDING)
                     startStatsTicker()
-                    announceJob = launch { announceToTrackers(TrackerEvent.STARTED) }
+                    announceJob = launch { announceToTrackers(TrackerEvent.STARTED, forceAll = true) }
                     peerManager.reconnectIfNeeded()
                 } else if (wasActive) {
                     setState(TorrentState.DOWNLOADING)
                     startStatsTicker()
-                    announceJob = launch { announceToTrackers(TrackerEvent.STARTED) }
+                    announceJob = launch { announceToTrackers(TrackerEvent.STARTED, forceAll = true) }
+                    queryDhtForPeers()
                     peerManager.reconnectIfNeeded()
                 } else {
                     setState(TorrentState.PAUSED)

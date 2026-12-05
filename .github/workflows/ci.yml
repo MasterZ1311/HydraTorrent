@@ -50,6 +50,14 @@ jobs:
           KEY_ALIAS: ""
           KEY_PASSWORD: ""
 
+      - name: Build Release App Bundle (AAB)
+        run: ./gradlew bundleRelease
+        env:
+          KEYSTORE_FILE: ""
+          KEYSTORE_PASSWORD: ""
+          KEY_ALIAS: ""
+          KEY_PASSWORD: ""
+
       - name: Upload Test Reports
         if: always()
         uses: actions/upload-artifact@v4

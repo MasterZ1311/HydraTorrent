@@ -65,10 +65,10 @@ data class PeerHandshake(
         const val PROTOCOL_STRING = "BitTorrent protocol"
         val PROTOCOL_STRING_BYTES = PROTOCOL_STRING.toByteArray(Charsets.US_ASCII)
 
-        fun createDefaultReserved(): ByteArray {
+        fun createDefaultReserved(enableDht: Boolean = true): ByteArray {
             val res = ByteArray(8)
             res[5] = (res[5].toInt() or 0x10).toByte() // BEP 10 Extension Protocol
-            res[7] = (res[7].toInt() or 0x01 or 0x04).toByte() // BEP 5 DHT + BEP 6 Fast Extension
+            res[7] = (res[7].toInt() or 0x04 or (if (enableDht) 0x01 else 0)).toByte() // BEP 6 Fast Extension (+ BEP 5 DHT if public)
             return res
         }
 

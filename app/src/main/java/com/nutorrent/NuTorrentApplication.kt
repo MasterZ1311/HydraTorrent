@@ -194,16 +194,25 @@ class NuTorrentApplication : Application() {
 
     private fun observeActiveTransfersForService() {
         appScope.launch {
-            torrentRepository.torrentsList.collectLatest { torrents ->
-                val hasActive = torrents.any { it.state.isActive }
-                if (hasActive) {
-                    try {
-                        TorrentDownloadService.start(this@NuTorrentApplication)
-                    } catch (e: Exception) {
-                        Lg.w(LogCategory.SERVICE, "Could not start Foreground Service: ${e.message}")
+            kotlinx.coroutines.flow.combine(
+                torrentRepository.torrentsList,
+                torrentEngine.activeSessionsFlow,
+                torrentEngine.metadataFetchersFlow
+            ) { torrents, sessions, fetchers ->
+                torrents.any { it.state.isActive } ||
+                    sessions.any { it.state.value.isActive } ||
+                    fetchers.isNotEmpty()
+            }
+                .distinctUntilChanged()
+                .collectLatest { hasActive ->
+                    if (hasActive) {
+                        try {
+                            TorrentDownloadService.start(this@NuTorrentApplication)
+                        } catch (e: Exception) {
+                            Lg.w(LogCategory.SERVICE, "Could not start Foreground Service: ${e.message}")
+                        }
                     }
                 }
-            }
         }
     }
 }

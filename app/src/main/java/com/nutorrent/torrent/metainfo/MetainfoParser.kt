@@ -371,6 +371,40 @@ object MetainfoParser {
     }
 
     /**
+     * Extracts raw bencoded 'info' dictionary bytes from a full .torrent file, or null if invalid.
+     */
+    fun extractInfoBytes(torrentBytes: ByteArray): ByteArray? {
+        return try {
+            var startIdx = 0
+            if (torrentBytes.size >= 3 &&
+                torrentBytes[0] == 0xEF.toByte() &&
+                torrentBytes[1] == 0xBB.toByte() &&
+                torrentBytes[2] == 0xBF.toByte()
+            ) {
+                startIdx = 3
+            }
+            while (startIdx < torrentBytes.size && (
+                torrentBytes[startIdx] == ' '.code.toByte() ||
+                torrentBytes[startIdx] == '\n'.code.toByte() ||
+                torrentBytes[startIdx] == '\r'.code.toByte() ||
+                torrentBytes[startIdx] == '\t'.code.toByte()
+            )) {
+                startIdx++
+            }
+            val cleanBytes = if (startIdx > 0) torrentBytes.copyOfRange(startIdx, torrentBytes.size) else torrentBytes
+            val (root, infoRange) = BencodeDecoder.decodeWithInfoRange(cleanBytes)
+            if (infoRange != null) {
+                cleanBytes.sliceArray(infoRange)
+            } else {
+                val infoDict = (root as? BencodeElement.BDictionary)?.getDict("info") ?: return null
+                BencodeEncoder.encode(infoDict)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
      * Reconstructs standard .torrent file bytes from raw info dictionary bytes and tracker URLs.
      */
     fun createTorrentBytesFromInfoDict(

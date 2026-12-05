@@ -49,8 +49,10 @@ class NetworkConnectivityObserver(context: Context) {
 
             override fun onLost(network: Network) {
                 val status = getCurrentStatus()
-                _networkStatus.value = status
-                onStatusChanged?.invoke(status)
+                if (status != _networkStatus.value) {
+                    _networkStatus.value = status
+                    onStatusChanged?.invoke(status)
+                }
             }
 
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
@@ -65,16 +67,23 @@ class NetworkConnectivityObserver(context: Context) {
                     isCellular = isCellular,
                     isMetered = isMetered
                 )
-                _networkStatus.value = status
-                onStatusChanged?.invoke(status)
+                if (status != _networkStatus.value) {
+                    _networkStatus.value = status
+                    onStatusChanged?.invoke(status)
+                }
             }
         }
 
         try {
-            cm.registerNetworkCallback(request, callback)
+            cm.registerDefaultNetworkCallback(callback)
             networkCallback = callback
         } catch (e: Exception) {
-            // Some environments or unit tests may not support network callbacks
+            try {
+                cm.registerNetworkCallback(request, callback)
+                networkCallback = callback
+            } catch (_: Exception) {
+                // Some environments or unit tests may not support network callbacks
+            }
         }
     }
 
@@ -106,8 +115,10 @@ class NetworkConnectivityObserver(context: Context) {
             isCellular = isCellular,
             isMetered = isMetered
         )
-        _networkStatus.value = status
-        onStatusChanged?.invoke(status)
+        if (status != _networkStatus.value) {
+            _networkStatus.value = status
+            onStatusChanged?.invoke(status)
+        }
     }
 
     fun getCurrentStatus(): NetworkStatus {

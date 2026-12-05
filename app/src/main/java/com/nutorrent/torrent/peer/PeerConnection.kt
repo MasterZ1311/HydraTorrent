@@ -56,7 +56,10 @@ class PeerConnection(
     val readTimeoutMs: Int = 30000,
     val bandwidthManager: com.nutorrent.torrent.network.BandwidthManager? = null,
     private val incomingSocket: Socket? = null,
-    private val incomingHandshake: PeerHandshake? = null
+    private val incomingHandshake: PeerHandshake? = null,
+    val enableDht: Boolean = true,
+    val enablePex: Boolean = true,
+    val localMetadataSize: Int? = null
 ) {
     val infoHashHex: String = infoHash.joinToString("") { "%02x".format(it) }
     var successfulBlocksCount: Int = 0
@@ -188,8 +191,12 @@ class PeerConnection(
         outputStream = out
         inputStream = inp
 
-        // Send our handshake with BEP 6, BEP 10, BEP 5
-        val ourHandshake = PeerHandshake(infoHash, ourPeerId)
+        // Send our handshake with BEP 6, BEP 10, and BEP 5 (when not private)
+        val ourHandshake = PeerHandshake(
+            infoHash = infoHash,
+            peerId = ourPeerId,
+            reserved = PeerHandshake.createDefaultReserved(enableDht = enableDht)
+        )
         PeerWireCodec.writeHandshake(out, ourHandshake)
 
         // Read peer handshake
@@ -210,7 +217,11 @@ class PeerConnection(
 
         // If peer supports BEP 10 Extension Protocol, send our extension handshake
         if (peerHandshake.supportsExtensionProtocol) {
-            val extHandshake = ExtensionHandshake()
+            val extMap = buildMap {
+                put(ExtensionHandshake.EXTENSION_UT_METADATA, ExtensionHandshake.ID_UT_METADATA)
+                if (enablePex) put(ExtensionHandshake.EXTENSION_UT_PEX, ExtensionHandshake.ID_UT_PEX)
+            }
+            val extHandshake = ExtensionHandshake(extensions = extMap, metadataSize = localMetadataSize)
             PeerWireCodec.writeMessage(out, PeerMessage.Extended(ExtensionHandshake.ID_HANDSHAKE, extHandshake.toBencodeBytes()))
         }
 
@@ -240,7 +251,11 @@ class PeerConnection(
         }
 
         // Send our handshake back
-        val ourHandshake = PeerHandshake(infoHash, ourPeerId)
+        val ourHandshake = PeerHandshake(
+            infoHash = infoHash,
+            peerId = ourPeerId,
+            reserved = PeerHandshake.createDefaultReserved(enableDht = enableDht)
+        )
         PeerWireCodec.writeHandshake(out, ourHandshake)
 
         peerId = peerHs.peerId
@@ -253,7 +268,11 @@ class PeerConnection(
         Lg.d(LogCategory.PEER, "[INCOMING_HANDSHAKE] success with $endpoint (FastExtension=$peerSupportsFastExtension)")
 
         if (peerHs.supportsExtensionProtocol) {
-            val extHandshake = ExtensionHandshake()
+            val extMap = buildMap {
+                put(ExtensionHandshake.EXTENSION_UT_METADATA, ExtensionHandshake.ID_UT_METADATA)
+                if (enablePex) put(ExtensionHandshake.EXTENSION_UT_PEX, ExtensionHandshake.ID_UT_PEX)
+            }
+            val extHandshake = ExtensionHandshake(extensions = extMap, metadataSize = localMetadataSize)
             PeerWireCodec.writeMessage(out, PeerMessage.Extended(ExtensionHandshake.ID_HANDSHAKE, extHandshake.toBencodeBytes()))
         }
 
@@ -264,16 +283,18 @@ class PeerConnection(
 
     private suspend fun readLoop() = withContext(Dispatchers.IO) {
         val inp = inputStream ?: return@withContext
+        val maxFrameLen = maxOf(
+            PeerMessage.MAX_MESSAGE_LENGTH,
+            if (totalPieces > 0) 1 + ((totalPieces + 7) / 8) else PeerMessage.MAX_MESSAGE_LENGTH
+        )
 
         while (isActive && isRunning.get()) {
             val message = try {
-                PeerWireCodec.readMessage(inp)
+                PeerWireCodec.readMessage(inp, maxFrameLen)
             } catch (e: SocketTimeoutException) {
                 // Read timeout: send keep-alive or check liveness
                 sendKeepAlive()
                 continue
-            } catch (e: EOFException) {
-                break
             }
 
             lastActivityTime = System.currentTimeMillis()
@@ -372,7 +393,7 @@ class PeerConnection(
                         if (metadataMsg != null) {
                             listener.onMetadataMessage(this@PeerConnection, metadataMsg)
                         }
-                    } else if (message.extendedId == ExtensionHandshake.ID_UT_PEX) {
+                    } else if (enablePex && message.extendedId == ExtensionHandshake.ID_UT_PEX) {
                         listener.onPexMessage(this@PeerConnection, message.payload)
                     }
                 }
@@ -455,6 +476,20 @@ class PeerConnection(
             PeerWireCodec.writeMessage(out, PeerMessage.Have(pieceIndex))
         } catch (e: Exception) {
             closeInternal()
+        }
+    }
+
+    @Synchronized
+    fun sendCancel(request: BlockRequest): Boolean {
+        val removed = pendingRequests.remove(request) != null
+        if (!removed && !isRunning.get()) return false
+        val out = outputStream ?: return false
+        return try {
+            PeerWireCodec.writeMessage(out, PeerMessage.Cancel(request.pieceIndex, request.beginOffset, request.length))
+            true
+        } catch (e: Exception) {
+            closeInternal()
+            false
         }
     }
 

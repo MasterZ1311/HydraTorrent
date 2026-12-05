@@ -77,7 +77,10 @@ class TorrentEngine(
         lpdSubsystem.onPeerDiscovered = { infoHashHex, endpoint ->
             try {
                 val id = TorrentId.fromHex(infoHashHex)
-                sessions[id]?.peerManager?.addPeers(listOf(endpoint))
+                val session = sessions[id]
+                if (session != null && !session.metadata.isPrivate) {
+                    session.peerManager.addPeers(listOf(endpoint))
+                }
             } catch (e: Exception) {
                 // Ignore invalid hex
             }
@@ -116,15 +119,16 @@ class TorrentEngine(
     fun createSession(
         metadata: TorrentMetadata,
         storage: TorrentStorage,
-        initialPeers: Collection<com.nutorrent.core.model.PeerEndpoint> = emptyList()
+        initialPeers: Collection<com.nutorrent.core.model.PeerEndpoint> = emptyList(),
+        rawInfoBytes: ByteArray? = null
     ): TorrentSession {
         val baseLimit = if (isWifiConnected) maxOf(defaultMaxPeerConnections, 150) else defaultMaxPeerConnections
         val allocatedPeerLimit = governor.allocatePeerLimit(baseLimit, sessions.size + 1)
         val port = if (incomingPeerServer.boundPort > 0) incomingPeerServer.boundPort else 6881
         val session = if (trackerClient != null) {
-            TorrentSession(metadata, storage, trackerClient, engineScope, allocatedPeerLimit, bandwidthManager, dhtNode = dhtNode, listenPort = port, initialPeers = initialPeers)
+            TorrentSession(metadata, storage, trackerClient, engineScope, allocatedPeerLimit, bandwidthManager, dhtNode = dhtNode, listenPort = port, initialPeers = initialPeers, rawInfoBytes = rawInfoBytes)
         } else {
-            TorrentSession(metadata, storage, scope = engineScope, maxPeerConnections = allocatedPeerLimit, bandwidthManager = bandwidthManager, dhtNode = dhtNode, listenPort = port, initialPeers = initialPeers)
+            TorrentSession(metadata, storage, scope = engineScope, maxPeerConnections = allocatedPeerLimit, bandwidthManager = bandwidthManager, dhtNode = dhtNode, listenPort = port, initialPeers = initialPeers, rawInfoBytes = rawInfoBytes)
         }
 
         val id = metadata.torrentId
@@ -143,16 +147,18 @@ class TorrentEngine(
 
         observeSessionState(session)
         syncState()
-        engineScope.launch {
-            lpdSubsystem.announce(metadata.torrentId.hex)
+        if (!metadata.isPrivate) {
+            engineScope.launch {
+                lpdSubsystem.announce(metadata.torrentId.hex)
+            }
         }
         return session
     }
 
-    fun replaceSession(metadata: TorrentMetadata, storage: TorrentStorage): TorrentSession {
+    fun replaceSession(metadata: TorrentMetadata, storage: TorrentStorage, rawInfoBytes: ByteArray? = null): TorrentSession {
         val id = metadata.torrentId
         sessions[id]?.stop()
-        return createSession(metadata, storage)
+        return createSession(metadata, storage, rawInfoBytes = rawInfoBytes)
     }
 
     suspend fun setGlobalDownloadLimit(limitBps: Long) {
@@ -430,6 +436,7 @@ class TorrentEngine(
         trackers: List<String>,
         peerHints: List<String> = emptyList(),
         exactSources: List<String> = emptyList(),
+        onFailed: (suspend (String) -> Unit)? = null,
         onResolved: suspend (TorrentMetadata, ByteArray, Set<com.nutorrent.core.model.PeerEndpoint>) -> Unit
     ): com.nutorrent.torrent.metadata.MagnetMetadataFetcher {
         metadataFetchers[torrentId]?.stop()
@@ -445,6 +452,12 @@ class TorrentEngine(
             peerHints = peerHints,
             exactSources = exactSources,
             listenPort = port,
+            onFailed = { reason ->
+                incomingPeerServer.unregisterSession(torrentId.bytes)
+                metadataFetchers.remove(torrentId)
+                _metadataFetchersFlow.value = metadataFetchers.toMap()
+                onFailed?.invoke(reason)
+            },
             onResolved = { meta, raw, discoveredPeers ->
                 incomingPeerServer.unregisterSession(torrentId.bytes)
                 metadataFetchers.remove(torrentId)

@@ -1,6 +1,7 @@
 package com.nutorrent.data.repository
 
 import android.content.Context
+import com.nutorrent.core.model.FilePriority
 import com.nutorrent.core.model.TorrentFile
 import com.nutorrent.core.model.TorrentId
 import com.nutorrent.core.model.TorrentMetadata
@@ -152,6 +153,24 @@ class TorrentRepository(
         }
     }
 
+    private fun encodeSelectedFiles(selected: Set<Int>?, totalFiles: Int = 0): String {
+        if (selected == null) return ""
+        if (selected.isEmpty()) return "NONE"
+        if (totalFiles > 0 && selected.size >= totalFiles) return ""
+        return selected.sorted().joinToString(",")
+    }
+
+    private fun decodeSelectedFiles(raw: String, totalFiles: Int): Set<Int>? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        if (trimmed == "NONE") return emptySet()
+        val parsed = trimmed.split(',').mapNotNull { it.trim().toIntOrNull() }
+            .filter { totalFiles <= 0 || it in 0 until totalFiles }
+            .toSet()
+        if (totalFiles > 0 && parsed.size >= totalFiles) return null
+        return parsed
+    }
+
     suspend fun loadTorrentsFromDatabase() = withContext(Dispatchers.IO) {
         val entities = dao.getAllTorrents()
         Lg.d(LogCategory.STORAGE, "Restoring ${entities.size} torrents from nutorrent.db")
@@ -168,25 +187,43 @@ class TorrentRepository(
 
                 if (entity.isMagnet && entity.piecesCount == 0) {
                     val torrentId = TorrentId.fromHex(entity.infoHash)
-                    val trackers = dao.getTrackersForTorrent(entity.infoHash).map { it.url }
+                    val parsedMagnet = runCatching {
+                        val rawText = String(entity.rawTorrentBytes, Charsets.UTF_8)
+                        if (rawText.isNotBlank()) MagnetUri.parse(rawText) else null
+                    }.getOrNull()
+                    val trackers = (dao.getTrackersForTorrent(entity.infoHash).map { it.url } + (parsedMagnet?.trackers ?: emptyList())).distinct()
+                    val selected = decodeSelectedFiles(entity.selectedFiles, 0) ?: parsedMagnet?.selectedIndices?.takeIf { it.isNotEmpty() }?.toSet()
                     if (entity.state == TorrentState.FETCHING_METADATA.name || entity.state == TorrentState.DOWNLOADING.name) {
-                        startMagnetMetadataFetch(torrentId, entity.name, trackers, effectiveDestPath, autoStart = true)
+                        startMagnetMetadataFetch(
+                            torrentId = torrentId,
+                            displayName = parsedMagnet?.displayName ?: entity.name,
+                            trackers = trackers,
+                            destinationPath = effectiveDestPath,
+                            autoStart = true,
+                            peerHints = parsedMagnet?.peerHints ?: emptyList(),
+                            exactSources = parsedMagnet?.exactSources ?: emptyList(),
+                            selectedFileIndices = selected
+                        )
                     }
                     continue
                 }
 
                 val metadata = MetainfoParser.parse(entity.rawTorrentBytes)
+                val selected = decodeSelectedFiles(entity.selectedFiles, metadata.files.size)
+                val rawInfoBytes = MetainfoParser.extractInfoBytes(entity.rawTorrentBytes)
                 val storage = com.nutorrent.data.storage.TorrentStorageFactory.create(
                     context = context,
                     destinationPath = effectiveDestPath,
                     metadata = metadata,
+                    selectedFileIndices = selected,
                     onDestinationChanged = { newPath ->
                         scope.launch(Dispatchers.IO) {
                             dao.updateDestinationPath(entity.infoHash, newPath)
                         }
                     }
                 )
-                val session = engine.createSession(metadata, storage)
+                val session = engine.createSession(metadata, storage, rawInfoBytes = rawInfoBytes)
+                session.applySelectedFiles(selected)
                 session.isSequentialDownload = entity.sequentialDownload
 
                 if (entity.state == TorrentState.DOWNLOADING.name || entity.state == TorrentState.DISCOVERING_PEERS.name) {
@@ -227,7 +264,8 @@ class TorrentRepository(
             piecesCount = metadata.piecesCount,
             rawTorrentBytes = rawBytes,
             destinationPath = resolvedDestPath,
-            state = if (autoStart) TorrentState.DOWNLOADING.name else TorrentState.PAUSED.name
+            state = if (autoStart) TorrentState.DOWNLOADING.name else TorrentState.PAUSED.name,
+            selectedFiles = encodeSelectedFiles(selectedFileIndices, metadata.files.size)
         )
         val fileEntities = metadata.files.map { f ->
             TorrentFileEntity(
@@ -260,9 +298,12 @@ class TorrentRepository(
             }
         )
 
-        val session = engine.createSession(metadata, storage)
+        val rawInfoBytes = MetainfoParser.extractInfoBytes(rawBytes)
+        val session = engine.createSession(metadata, storage, rawInfoBytes = rawInfoBytes)
+        session.applySelectedFiles(selectedFileIndices)
 
         if (autoStart) {
+            com.nutorrent.service.TorrentDownloadService.start(context, ensurePinned = true)
             engine.startOrQueue(metadata.torrentId)
         }
 
@@ -288,6 +329,7 @@ class TorrentRepository(
             }
         }
 
+        val effectiveSelected = selectedFileIndices ?: magnet.selectedIndices.takeIf { it.isNotEmpty() }?.toSet()
         val entity = TorrentEntity(
             infoHash = infoHex,
             name = magnet.displayName ?: magnet.torrentId.hex,
@@ -297,7 +339,8 @@ class TorrentRepository(
             rawTorrentBytes = magnet.rawUri.toByteArray(Charsets.UTF_8),
             destinationPath = resolvedDestPath,
             state = if (autoStart) TorrentState.FETCHING_METADATA.name else TorrentState.PAUSED.name,
-            isMagnet = true
+            isMagnet = true,
+            selectedFiles = encodeSelectedFiles(effectiveSelected, 0)
         )
         val trackerEntities = magnet.trackers.mapIndexed { idx, url ->
             TrackerEntity(
@@ -309,6 +352,7 @@ class TorrentRepository(
         dao.insertTorrentWithFilesAndTrackers(entity, emptyList(), trackerEntities)
 
         if (autoStart) {
+            com.nutorrent.service.TorrentDownloadService.start(context, ensurePinned = true)
             startMagnetMetadataFetch(
                 torrentId = magnet.torrentId,
                 displayName = magnet.displayName,
@@ -317,7 +361,7 @@ class TorrentRepository(
                 autoStart = true,
                 peerHints = magnet.peerHints,
                 exactSources = magnet.exactSources,
-                selectedFileIndices = selectedFileIndices
+                selectedFileIndices = effectiveSelected
             )
         }
     }
@@ -337,8 +381,14 @@ class TorrentRepository(
             trackers = trackers,
             peerHints = peerHints,
             exactSources = exactSources,
+            onFailed = { reason ->
+                val infoHex = torrentId.hex
+                dao.updateState(infoHex, TorrentState.ERROR.name)
+                dao.updateLastError(infoHex, reason)
+            },
             onResolved = { metadata, fullTorrentBytes, discoveredPeers ->
                 val infoHex = torrentId.hex
+                dao.updateLastError(infoHex, null)
                 dao.updateMetadataForMagnet(
                     infoHash = infoHex,
                     name = metadata.name,
@@ -349,6 +399,13 @@ class TorrentRepository(
                     rawTorrentBytes = fullTorrentBytes,
                     state = if (autoStart) TorrentState.DOWNLOADING.name else TorrentState.PAUSED.name
                 )
+                val validSelected = selectedFileIndices
+                    ?.filter { it in metadata.files.indices }
+                    ?.toSet()
+                    ?.takeIf { selectedFileIndices.isNotEmpty() || metadata.files.isEmpty() }
+                if (validSelected != null) {
+                    dao.updateSelectedFiles(infoHex, encodeSelectedFiles(validSelected, metadata.files.size))
+                }
 
                 val fileEntities = metadata.files.map { f ->
                     TorrentFileEntity(
@@ -384,15 +441,16 @@ class TorrentRepository(
                     context = context,
                     destinationPath = targetDestPath,
                     metadata = metadata,
-                    selectedFileIndices = selectedFileIndices,
+                    selectedFileIndices = validSelected,
                     onDestinationChanged = { newPath ->
                         scope.launch(Dispatchers.IO) {
                             dao.updateDestinationPath(infoHex, newPath)
                         }
                     }
                 )
-        
-                val session = engine.createSession(metadata, storage, initialPeers = discoveredPeers)
+                val rawInfoBytes = MetainfoParser.extractInfoBytes(fullTorrentBytes)
+                val session = engine.createSession(metadata, storage, initialPeers = discoveredPeers, rawInfoBytes = rawInfoBytes)
+                session.applySelectedFiles(validSelected)
 
                 if (autoStart) {
                     engine.startOrQueue(metadata.torrentId)
@@ -419,27 +477,49 @@ class TorrentRepository(
         }
 
         if (entity != null && entity.isMagnet && entity.piecesCount == 0) {
+            dao.updateLastError(torrentId.hex, null)
             dao.updateState(torrentId.hex, TorrentState.FETCHING_METADATA.name)
-            val trackers = dao.getTrackersForTorrent(entity.infoHash).map { it.url }
-            startMagnetMetadataFetch(torrentId, entity.name, trackers, effectiveDest, autoStart = true)
+            val parsedMagnet = runCatching {
+                val rawText = String(entity.rawTorrentBytes, Charsets.UTF_8)
+                if (rawText.isNotBlank()) MagnetUri.parse(rawText) else null
+            }.getOrNull()
+            val trackers = (dao.getTrackersForTorrent(entity.infoHash).map { it.url } + (parsedMagnet?.trackers ?: emptyList())).distinct()
+            val selected = decodeSelectedFiles(entity.selectedFiles, 0) ?: parsedMagnet?.selectedIndices?.takeIf { it.isNotEmpty() }?.toSet()
+            com.nutorrent.service.TorrentDownloadService.start(context, ensurePinned = true)
+            startMagnetMetadataFetch(
+                torrentId = torrentId,
+                displayName = parsedMagnet?.displayName ?: entity.name,
+                trackers = trackers,
+                destinationPath = effectiveDest,
+                autoStart = true,
+                peerHints = parsedMagnet?.peerHints ?: emptyList(),
+                exactSources = parsedMagnet?.exactSources ?: emptyList(),
+                selectedFileIndices = selected
+            )
             return@withContext
         }
 
+        dao.updateLastError(torrentId.hex, null)
         dao.updateState(torrentId.hex, TorrentState.DOWNLOADING.name)
+        com.nutorrent.service.TorrentDownloadService.start(context, ensurePinned = true)
         if (engine.getSession(torrentId) == null && entity != null && !entity.isMagnet && entity.rawTorrentBytes.isNotEmpty()) {
             try {
                 val metadata = MetainfoParser.parse(entity.rawTorrentBytes)
+                val selected = decodeSelectedFiles(entity.selectedFiles, metadata.files.size)
+                val rawInfoBytes = MetainfoParser.extractInfoBytes(entity.rawTorrentBytes)
                 val storage = com.nutorrent.data.storage.TorrentStorageFactory.create(
                     context = context,
                     destinationPath = effectiveDest,
                     metadata = metadata,
+                    selectedFileIndices = selected,
                     onDestinationChanged = { newPath ->
                         scope.launch(Dispatchers.IO) {
                             dao.updateDestinationPath(entity.infoHash, newPath)
                         }
                     }
                 )
-                engine.createSession(metadata, storage)
+                val session = engine.createSession(metadata, storage, rawInfoBytes = rawInfoBytes)
+                session.applySelectedFiles(selected)
             } catch (e: Exception) {
                 Lg.e(LogCategory.STORAGE, "Failed to restore session on resume for ${entity.name}", e)
             }
@@ -450,6 +530,7 @@ class TorrentRepository(
     suspend fun deleteTorrent(torrentId: TorrentId, deleteFiles: Boolean) = withContext(Dispatchers.IO) {
         engine.cancelMetadataFetch(torrentId)
         val entity = dao.getTorrent(torrentId.hex)
+        engine.getSession(torrentId)?.storage?.cleanupParts()
         engine.removeSession(torrentId)
         dao.deleteTorrent(torrentId.hex)
 
@@ -474,6 +555,15 @@ class TorrentRepository(
     suspend fun setSequentialDownload(torrentId: TorrentId, sequential: Boolean) = withContext(Dispatchers.IO) {
         engine.getSession(torrentId)?.isSequentialDownload = sequential
         dao.updateSequentialDownload(torrentId.hex, sequential)
+    }
+
+    suspend fun setFilePriority(torrentId: TorrentId, fileIndex: Int, priority: FilePriority) = withContext(Dispatchers.IO) {
+        val session = engine.getSession(torrentId) ?: return@withContext
+        session.setFilePriority(fileIndex, priority)
+        dao.updateSelectedFiles(
+            torrentId.hex,
+            encodeSelectedFiles(session.storage.selectedFileIndices, session.metadata.files.size)
+        )
     }
 
     suspend fun forceRecheck(torrentId: TorrentId) = withContext(Dispatchers.IO) {

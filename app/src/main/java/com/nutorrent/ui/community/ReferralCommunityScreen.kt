@@ -66,7 +66,7 @@ fun ReferralCommunityScreen(
     val clipboardManager = LocalClipboardManager.current
     val scrollState = rememberScrollState()
 
-    val shareText = "Download NuTorrent for Android — Fast, native, ad-free BitTorrent client with direct swarm transfer and storage guardian! https://github.com/nutorrent/nutorrent"
+    val shareText = "Download NuTorrent for Android — Fast, native, ad-free BitTorrent client with direct swarm transfer and storage guardian! https://github.com/MasterZ1311/NuTorrent"
 
     Scaffold(
         topBar = {
@@ -295,7 +295,7 @@ fun ReferralCommunityScreen(
                         onClick = {
                             val intent = Intent(
                                 Intent.ACTION_VIEW,
-                                android.net.Uri.parse("https://github.com/nutorrent/nutorrent")
+                                android.net.Uri.parse("https://github.com/MasterZ1311/NuTorrent")
                             )
                             context.startActivity(intent)
                         }

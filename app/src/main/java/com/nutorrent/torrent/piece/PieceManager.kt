@@ -15,6 +15,13 @@ data class VerifiedPieceResult(
     val verifiedData: ByteArray
 )
 
+data class PendingPieceVerification(
+    val pieceIndex: Int,
+    val globalOffset: Long,
+    val pieceData: ByteArray,
+    val expectedHash: ByteArray
+)
+
 class PieceManager(
     val metadata: TorrentMetadata,
     val scheduler: PieceScheduler = RarestFirstPieceScheduler()
@@ -257,6 +264,39 @@ class PieceManager(
             }
         }
         return null
+    }
+
+    /**
+     * Fast locked step that records a block and, when the piece is full, removes it for off-lock
+     * SHA-1 verification so peer reader threads never stall behind MessageDigest hashing.
+     */
+    @Synchronized
+    fun onBlockReceivedForAsyncVerify(
+        pieceIndex: Int,
+        beginOffset: Int,
+        blockData: ByteArray
+    ): PendingPieceVerification? {
+        val downloader = activeDownloaders[pieceIndex] ?: return null
+        val added = downloader.addBlock(beginOffset, blockData)
+        if (!added) return null
+        if (!downloader.isAllBlocksDownloaded()) return null
+
+        pieceStates[pieceIndex] = PieceState.VERIFYING
+        activeDownloaders.remove(pieceIndex)
+        return PendingPieceVerification(
+            pieceIndex = pieceIndex,
+            globalOffset = metadata.getPieceOffset(pieceIndex),
+            pieceData = downloader.pieceData,
+            expectedHash = downloader.expectedHash
+        )
+    }
+
+    @Synchronized
+    fun onPieceVerificationFailed(pieceIndex: Int) {
+        if (pieceIndex in 0 until totalPieces && pieceStates[pieceIndex] != PieceState.COMPLETE) {
+            pieceStates[pieceIndex] = PieceState.FAILED
+            activeDownloaders.remove(pieceIndex)
+        }
     }
 
     @Synchronized

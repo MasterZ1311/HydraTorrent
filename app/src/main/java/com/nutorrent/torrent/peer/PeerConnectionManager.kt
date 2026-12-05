@@ -22,13 +22,16 @@ class PeerConnectionManager(
     private val scope: CoroutineScope,
     var maxConnections: Int = 60,
     val listener: PeerConnectionListener,
-    val bandwidthManager: com.nutorrent.torrent.network.BandwidthManager? = null
+    val bandwidthManager: com.nutorrent.torrent.network.BandwidthManager? = null,
+    val isPrivate: Boolean = false,
+    val localMetadataSize: Int? = null
 ) {
     private val mutex = Mutex()
     private val knownPeers = CopyOnWriteArrayList<PeerEndpoint>()
     private val activeConnections = ConcurrentHashMap<PeerEndpoint, PeerConnection>()
     private val pendingConnections = ConcurrentHashMap<PeerEndpoint, PeerConnection>()
     private val failedPeers = ConcurrentHashMap<PeerEndpoint, Long>()
+    private val failureCounts = ConcurrentHashMap<PeerEndpoint, Int>()
 
     val activeCount: Int
         get() = activeConnections.size
@@ -67,7 +70,7 @@ class PeerConnectionManager(
                 if (needed <= 0) return@withLock
 
                 val now = System.currentTimeMillis()
-                failedPeers.entries.removeIf { now - it.value > 15_000 }
+                failedPeers.entries.removeIf { it.value <= now }
 
                 val candidates = knownPeers.filter { ep ->
                     !activeConnections.containsKey(ep) &&
@@ -85,6 +88,7 @@ class PeerConnectionManager(
     private fun createWrappedListener(): PeerConnectionListener = object : PeerConnectionListener {
         override fun onHandshakeCompleted(peer: PeerConnection) {
             pendingConnections.remove(peer.endpoint)
+            failureCounts.remove(peer.endpoint)
             activeConnections[peer.endpoint] = peer
             listener.onHandshakeCompleted(peer)
             if (activeConnections.size < maxConnections) {
@@ -136,7 +140,10 @@ class PeerConnectionManager(
             pendingConnections.remove(peer.endpoint)
             activeConnections.remove(peer.endpoint)
             if (error != null) {
-                failedPeers[peer.endpoint] = System.currentTimeMillis()
+                val count = (failureCounts[peer.endpoint] ?: 0) + 1
+                failureCounts[peer.endpoint] = count
+                val backoffMs = minOf(180_000L, 15_000L * (1L shl minOf(count - 1, 3)))
+                failedPeers[peer.endpoint] = System.currentTimeMillis() + backoffMs
             }
             listener.onDisconnected(peer, error, cancelledRequests)
             reconnectIfNeeded()
@@ -153,7 +160,10 @@ class PeerConnectionManager(
             listener = createWrappedListener(),
             scope = scope,
             connectTimeoutMs = 3000,
-            bandwidthManager = bandwidthManager
+            bandwidthManager = bandwidthManager,
+            enableDht = !isPrivate,
+            enablePex = !isPrivate,
+            localMetadataSize = localMetadataSize
         )
         pendingConnections[endpoint] = conn
         conn.start()
@@ -189,7 +199,10 @@ class PeerConnectionManager(
             connectTimeoutMs = 5000,
             bandwidthManager = bandwidthManager,
             incomingSocket = socket,
-            incomingHandshake = handshake
+            incomingHandshake = handshake,
+            enableDht = !isPrivate,
+            enablePex = !isPrivate,
+            localMetadataSize = localMetadataSize
         )
         pendingConnections[endpoint] = conn
         conn.start()
@@ -207,7 +220,17 @@ class PeerConnectionManager(
         }
     }
 
+    fun broadcastCancel(request: BlockRequest, exceptEndpoint: PeerEndpoint? = null) {
+        for (conn in activeConnections.values) {
+            if (exceptEndpoint != null && conn.endpoint == exceptEndpoint) continue
+            if (conn.pendingRequests.containsKey(request)) {
+                conn.sendCancel(request)
+            }
+        }
+    }
+
     fun broadcastPex(message: PexMessage) {
+        if (isPrivate) return
         val payload = message.toBencodeBytes()
         for (conn in activeConnections.values) {
             conn.sendPex(payload)

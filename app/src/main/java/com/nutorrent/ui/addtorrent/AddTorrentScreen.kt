@@ -50,6 +50,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -75,11 +76,14 @@ import com.nutorrent.core.model.TorrentMetadata
 import com.nutorrent.core.util.FormatUtils
 import com.nutorrent.core.util.Lg
 import com.nutorrent.core.util.LogCategory
+import com.nutorrent.core.util.UniversalLinkDecoder
 import com.nutorrent.data.repository.SettingsRepository
 import com.nutorrent.data.repository.TorrentRepository
 import com.nutorrent.data.storage.StorageCalculator
+import com.nutorrent.torrent.metainfo.MagnetUri
 import com.nutorrent.torrent.metainfo.MetainfoParser
 import com.nutorrent.ui.components.StatItem
+import com.nutorrent.ui.states.PermissionDeniedScreen
 import com.nutorrent.ui.theme.NuError
 import com.nutorrent.ui.theme.NuWarning
 import kotlinx.coroutines.Dispatchers
@@ -87,6 +91,34 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+
+enum class AddTorrentErrorKind {
+    PERMISSION_DENIED,
+    INVALID_FILE
+}
+
+internal fun classifyTorrentLoadError(uriScheme: String?, error: Throwable): AddTorrentErrorKind {
+    var cursor: Throwable? = error
+    while (cursor != null) {
+        if (cursor is SecurityException) {
+            return AddTorrentErrorKind.PERMISSION_DENIED
+        }
+        val msg = cursor.message.orEmpty()
+        if (msg.contains("EACCES", ignoreCase = true) ||
+            msg.contains("Permission denied", ignoreCase = true) ||
+            msg.contains("requires storage access", ignoreCase = true)
+        ) {
+            return AddTorrentErrorKind.PERMISSION_DENIED
+        }
+        if (uriScheme.equals("file", ignoreCase = true) &&
+            (cursor is java.io.FileNotFoundException || msg.contains("open failed", ignoreCase = true))
+        ) {
+            return AddTorrentErrorKind.PERMISSION_DENIED
+        }
+        cursor = cursor.cause
+    }
+    return AddTorrentErrorKind.INVALID_FILE
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -100,13 +132,31 @@ fun AddTorrentScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    var activeFileUri by remember(fileUri) { mutableStateOf(fileUri) }
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var errorKind by remember { mutableStateOf<AddTorrentErrorKind?>(null) }
     var metadata by remember { mutableStateOf<TorrentMetadata?>(null) }
     var rawBytes by remember { mutableStateOf<ByteArray?>(null) }
     var destinationPath by remember { mutableStateOf(settingsRepository.settings.value.defaultDownloadPath) }
     var selectedFileIndices by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var showLowStorageDialog by remember { mutableStateOf(false) }
+    var showPasteMagnetDialog by remember { mutableStateOf(false) }
+    var magnetInputText by remember { mutableStateOf("") }
+    var magnetInputError by remember { mutableStateOf<String?>(null) }
+
+    val chooseAnotherFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            activeFileUri = uri
+            isLoading = true
+            errorMessage = null
+            errorKind = null
+            metadata = null
+            rawBytes = null
+        }
+    }
 
     val folderPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -122,10 +172,10 @@ fun AddTorrentScreen(
         }
     }
 
-    LaunchedEffect(fileUri) {
+    LaunchedEffect(activeFileUri) {
         withContext(Dispatchers.IO) {
             try {
-                val bytes = readUriBytes(context, fileUri)
+                val bytes = readUriBytes(context, activeFileUri)
 
                 // Fast path: avoid converting entire multi-megabyte torrent file into a UTF-8 string.
                 // A .torrent file always begins with 'd' (0x64) or UTF-8 BOM (0xEF, 0xBB, 0xBF) followed by 'd'.
@@ -142,12 +192,12 @@ fun AddTorrentScreen(
                         prefixCandidate.startsWith("thunder://", ignoreCase = true) ||
                         prefixCandidate.contains("xt=urn:btih:", ignoreCase = true) ||
                         prefixCandidate.contains("xt=urn:btmh:", ignoreCase = true) ||
-                        fileUri.toString().endsWith(".magnet", ignoreCase = true)
+                        activeFileUri.toString().endsWith(".magnet", ignoreCase = true)
 
                     if (isLikelyMagnet) {
                         try {
                             val fullCandidate = try { String(bytes, Charsets.UTF_8).trim() } catch (_: Exception) { prefixCandidate }
-                            val magnet = com.nutorrent.torrent.metainfo.MagnetUri.parse(fullCandidate)
+                            val magnet = MagnetUri.parse(fullCandidate)
                             repository.addMagnetTorrent(magnet, destinationPath, autoStart = true)
                             withContext(Dispatchers.Main) {
                                 onStartDownload()
@@ -163,7 +213,7 @@ fun AddTorrentScreen(
                     val fullCandidate = try { String(bytes, Charsets.UTF_8).trim() } catch (_: Exception) { "" }
                     if (fullCandidate.isNotEmpty()) {
                         try {
-                            val magnet = com.nutorrent.torrent.metainfo.MagnetUri.parse(fullCandidate)
+                            val magnet = MagnetUri.parse(fullCandidate)
                             repository.addMagnetTorrent(magnet, destinationPath, autoStart = true)
                             withContext(Dispatchers.Main) {
                                 onStartDownload()
@@ -176,8 +226,11 @@ fun AddTorrentScreen(
                 rawBytes = bytes
                 metadata = meta
                 selectedFileIndices = meta.files.map { it.index }.toSet()
+                errorKind = null
+                errorMessage = null
                 isLoading = false
             } catch (e: Exception) {
+                errorKind = classifyTorrentLoadError(activeFileUri.scheme, e)
                 errorMessage = e.message ?: "Failed to read or parse torrent file"
                 isLoading = false
             }
@@ -259,6 +312,111 @@ fun AddTorrentScreen(
         )
     }
 
+    if (showPasteMagnetDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showPasteMagnetDialog = false
+                magnetInputError = null
+            },
+            title = { Text("Paste Magnet Link", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = magnetInputText,
+                        onValueChange = {
+                            magnetInputText = it
+                            magnetInputError = null
+                        },
+                        placeholder = { Text("magnet:?xt=urn:btih:...") },
+                        singleLine = false,
+                        maxLines = 4,
+                        isError = magnetInputError != null,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (magnetInputError != null) {
+                        Text(
+                            text = magnetInputError ?: "",
+                            color = NuError,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        try {
+                            val decoded = UniversalLinkDecoder.decode(magnetInputText.trim())
+                            val magnet = MagnetUri.parse(decoded)
+                            showPasteMagnetDialog = false
+                            scope.launch {
+                                repository.addMagnetTorrent(magnet, destinationPath, autoStart = true)
+                                onStartDownload()
+                            }
+                        } catch (e: Exception) {
+                            magnetInputError = e.message ?: "Invalid magnet link or info hash"
+                        }
+                    }
+                ) {
+                    Text("Download")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showPasteMagnetDialog = false
+                    magnetInputError = null
+                }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (!isLoading && errorMessage != null && errorKind == AddTorrentErrorKind.INVALID_FILE) {
+        InvalidTorrentFileScreen(
+            fileName = activeFileUri.lastPathSegment ?: activeFileUri.toString(),
+            errorReason = errorMessage ?: "Failed to read or parse torrent file",
+            onBack = onCancel,
+            onChooseAnotherFile = {
+                chooseAnotherFileLauncher.launch(arrayOf("*/*", "application/x-bittorrent"))
+            },
+            onPasteMagnetInstead = {
+                showPasteMagnetDialog = true
+            }
+        )
+        return
+    }
+
+    if (!isLoading && errorMessage != null && errorKind == AddTorrentErrorKind.PERMISSION_DENIED) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text("Storage Access Needed", fontWeight = FontWeight.Bold) },
+                    navigationIcon = {
+                        IconButton(onClick = onCancel) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background
+                    )
+                )
+            },
+            containerColor = MaterialTheme.colorScheme.background
+        ) { padding ->
+            PermissionDeniedScreen(
+                title = "Cannot Open File Directly",
+                description = "Android Scoped Storage blocks direct read access to ${activeFileUri.lastPathSegment ?: "this file"}. Select the .torrent file with the system picker or grant storage access in Settings.",
+                onRetry = {
+                    chooseAnotherFileLauncher.launch(arrayOf("*/*", "application/x-bittorrent"))
+                },
+                onDismiss = onCancel,
+                modifier = Modifier.padding(padding)
+            )
+        }
+        return
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -286,15 +444,6 @@ fun AddTorrentScreen(
                         modifier = Modifier.fillMaxSize(),
                         message = "Reading torrent metainfo...",
                         logoSize = 56.dp
-                    )
-                }
-                errorMessage != null -> {
-                    InvalidTorrentFileScreen(
-                        fileName = fileUri.lastPathSegment ?: fileUri.toString(),
-                        errorReason = errorMessage ?: "Failed to read or parse torrent file",
-                        onBack = onCancel,
-                        onChooseAnotherFile = onCancel,
-                        onPasteMagnetInstead = onCancel
                     )
                 }
                 metadata != null -> {

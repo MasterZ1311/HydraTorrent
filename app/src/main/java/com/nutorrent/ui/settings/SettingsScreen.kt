@@ -525,6 +525,127 @@ fun SettingsScreen(
                 }
             }
 
+            // Background & Pinned Notifications section
+            SettingsSection(title = "BACKGROUND & PINNED NOTIFICATIONS") {
+                val powerManager = androidx.compose.runtime.remember(context) {
+                    context.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager
+                }
+                val notifManager = androidx.compose.runtime.remember(context) {
+                    context.getSystemService(android.content.Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager
+                }
+                var isIgnoringBattery by androidx.compose.runtime.mutableStateOf(
+                    powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true
+                )
+                var areNotificationsEnabled by androidx.compose.runtime.mutableStateOf(
+                    androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
+                )
+                var channelImportance by androidx.compose.runtime.mutableStateOf(
+                    notifManager?.getNotificationChannel(com.nutorrent.service.TorrentDownloadService.CHANNEL_ID)?.importance
+                        ?: android.app.NotificationManager.IMPORTANCE_DEFAULT
+                )
+                val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+                androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+                    val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                        if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                            isIgnoringBattery = powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true
+                            areNotificationsEnabled = androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
+                            channelImportance = notifManager?.getNotificationChannel(com.nutorrent.service.TorrentDownloadService.CHANNEL_ID)?.importance
+                                ?: android.app.NotificationManager.IMPORTANCE_DEFAULT
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                }
+
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text("Pinned Transfer Notification", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            val notifSummary = when {
+                                !areNotificationsEnabled -> "Blocked — allow notifications so background downloads stay pinned"
+                                channelImportance == android.app.NotificationManager.IMPORTANCE_NONE -> "Channel muted/hidden — enable channel in Notification Settings"
+                                else -> "Active (Default importance, silent pinned progress bar)"
+                            }
+                            Text(
+                                text = notifSummary,
+                                fontSize = 12.sp,
+                                color = if (areNotificationsEnabled && channelImportance != android.app.NotificationManager.IMPORTANCE_NONE) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    com.nutorrent.ui.theme.NuWarning
+                                }
+                            )
+                        }
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = {
+                                val intent = android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                    putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                }
+                                try {
+                                    context.startActivity(intent)
+                                } catch (_: Exception) {
+                                    val fallback = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                        data = android.net.Uri.fromParts("package", context.packageName, null)
+                                    }
+                                    try { context.startActivity(fallback) } catch (_: Exception) {}
+                                }
+                            },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text("Configure", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text("Background Battery Mode", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text(
+                                text = if (isIgnoringBattery) {
+                                    "Unrestricted — downloads continue reliably with screen off"
+                                } else {
+                                    "Battery optimized — set to Unrestricted so the OS won't pause background transfers"
+                                },
+                                fontSize = 12.sp,
+                                color = if (isIgnoringBattery) {
+                                    com.nutorrent.ui.theme.NuSecondary
+                                } else {
+                                    com.nutorrent.ui.theme.NuWarning
+                                }
+                            )
+                        }
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = {
+                                val intent = android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                try {
+                                    context.startActivity(intent)
+                                } catch (_: Exception) {
+                                    val fallback = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                        data = android.net.Uri.fromParts("package", context.packageName, null)
+                                    }
+                                    try { context.startActivity(fallback) } catch (_: Exception) {}
+                                }
+                            },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                if (isIgnoringBattery) "Unrestricted" else "Allow",
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
             // Interface Mode section
             SettingsSection(title = "INTERFACE MODE") {
                 Column(modifier = Modifier.padding(12.dp)) {

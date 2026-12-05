@@ -439,6 +439,9 @@ fun HomeScreen(
                                 text = "NuTorrent",
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = (-0.5).sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }

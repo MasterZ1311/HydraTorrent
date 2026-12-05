@@ -21,6 +21,7 @@ import com.nutorrent.torrent.tracker.TrackerClient
 import com.nutorrent.torrent.tracker.TrackerEvent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -41,8 +42,13 @@ class MagnetMetadataFetcher(
     val peerHints: List<String> = emptyList(),
     val exactSources: List<String> = emptyList(),
     val listenPort: Int = 0,
+    val metadataTimeoutMs: Long = 120_000L,
+    private val onFailed: (suspend (String) -> Unit)? = null,
     private val onResolved: suspend (TorrentMetadata, ByteArray, Set<PeerEndpoint>) -> Unit
 ) {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val trackerDispatcher = Dispatchers.IO.limitedParallelism(8)
+    private var startedAtMs: Long = 0L
     // Overloaded constructor for 2-parameter onResolved (backwards compatibility)
     constructor(
         torrentId: TorrentId,
@@ -84,7 +90,12 @@ class MagnetMetadataFetcher(
     private var httpFetchJob: Job? = null
     private var watchdogJob: Job? = null
 
-    val allTrackers: List<String> = (initialTrackers + FALLBACK_TRACKERS + com.nutorrent.torrent.tracker.CommunityTrackersSync.getCachedTrackers()).distinct()
+    val allTrackers: List<String> = (
+        initialTrackers +
+        FALLBACK_TRACKERS +
+        com.nutorrent.torrent.tracker.CommunityTrackersSync.getCachedTrackers()
+            .filterNot { it.startsWith("wss://", ignoreCase = true) }
+    ).distinct()
 
     val connectedPeersCount: Int get() = activeConnections.size
     val totalDiscoveredCount: Int get() = discoveredPeers.size
@@ -129,18 +140,12 @@ class MagnetMetadataFetcher(
 
     fun start() {
         if (!isRunning.compareAndSet(false, true)) return
+        startedAtMs = System.currentTimeMillis()
         Lg.i(LogCategory.METAINFO, "Starting high-speed pipelined metadata fetch for magnet: ${torrentId.hex}")
 
-        // 1. Ingest peer hints directly from magnet URI (x.pe=)
+        // 1. Ingest peer hints directly from magnet URI (x.pe=), including IPv6 [addr]:port
         for (hint in peerHints) {
-            try {
-                val parts = hint.split(':')
-                if (parts.size == 2) {
-                    val ip = parts[0].trim().removePrefix("[").removeSuffix("]")
-                    val port = parts[1].trim().toInt()
-                    addPeer(PeerEndpoint(ip, port))
-                }
-            } catch (_: Exception) {}
+            PeerEndpoint.parse(hint)?.let { addPeer(it) }
         }
 
         // 2. Fetch directly from exact source (.torrent URL) if available (xs=)
@@ -191,12 +196,25 @@ class MagnetMetadataFetcher(
             }
         }
 
-        // 5. Watchdog for connection maintenance and stalled piece recovery
+        // 5. Watchdog for connection maintenance, stalled piece recovery, and unreachable swarm timeout
         watchdogJob = scope.launch(Dispatchers.IO) {
             while (isActive && isRunning.get() && !isResolved.get()) {
                 delay(1000L)
                 triggerConnect()
                 dispatchWorkToIdlePeers()
+
+                if (metadataTimeoutMs > 0L) {
+                    val elapsed = System.currentTimeMillis() - startedAtMs
+                    if (elapsed >= metadataTimeoutMs &&
+                        activeConnections.isEmpty() &&
+                        metadataExchange.getProgress() == 0f
+                    ) {
+                        Lg.w(LogCategory.METAINFO, "Magnet metadata fetch timed out after ${elapsed / 1000}s with 0 reachable peers for ${torrentId.hex}")
+                        stop()
+                        onFailed?.invoke("No reachable peers or trackers returned metadata after ${metadataTimeoutMs / 1000}s. The swarm may be offline or blocked.")
+                        return@launch
+                    }
+                }
             }
         }
     }
@@ -204,7 +222,13 @@ class MagnetMetadataFetcher(
     private suspend fun announceAllTrackers() {
         for (trackerUrl in allTrackers) {
             if (!isRunning.get() || isResolved.get()) break
-            scope.launch(Dispatchers.IO) {
+            if (!trackerUrl.startsWith("http://", ignoreCase = true) &&
+                !trackerUrl.startsWith("https://", ignoreCase = true) &&
+                !trackerUrl.startsWith("udp://", ignoreCase = true)
+            ) {
+                continue
+            }
+            scope.launch(trackerDispatcher) {
                 try {
                     val req = TrackerAnnounceRequest(
                         trackerUrl = trackerUrl,
@@ -283,7 +307,7 @@ class MagnetMetadataFetcher(
         val availableActiveSlots = maxConnections - activeConnections.size
         if (availableActiveSlots <= 0) return
 
-        val maxPendingDials = 50
+        val maxPendingDials = 16
         val pendingSlots = maxPendingDials - pendingConnections.size
         if (pendingSlots <= 0) return
 

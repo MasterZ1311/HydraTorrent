@@ -10,10 +10,10 @@
 </p>
 
 <p align="center">
-  <a href="release/nutorrent-release.apk"><img src="https://img.shields.io/badge/Download_APK-v1.0.3_(2.8_MB)-00D2FF?style=for-the-badge&logo=android&logoColor=black" alt="Download APK" /></a>
+  <a href="release/nutorrent-release.apk"><img src="https://img.shields.io/badge/Download_APK-v1.0.4_(2.9_MB)-00D2FF?style=for-the-badge&logo=android&logoColor=black" alt="Download APK" /></a>
   <img src="https://img.shields.io/badge/Architecture-Pure_Kotlin_NIO-10B981?style=for-the-badge&logo=kotlin&logoColor=white" alt="Pure Kotlin" />
   <img src="https://img.shields.io/badge/UI-Jetpack_Compose_120Hz-6366F1?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
-  <img src="https://img.shields.io/badge/Tests-172%20Passed%20(37%20Suites)-00F5A0?style=for-the-badge" alt="Tests Passed" />
+  <img src="https://img.shields.io/badge/Tests-208%20Passed%20(45%20Suites)-00F5A0?style=for-the-badge" alt="Tests Passed" />
 </p>
 
 ---
@@ -57,9 +57,9 @@ Get the official release build directly from the repository:
 
 | Build | Package Size | Format | Direct Link |
 |:---|:---|:---|:---|
-| **Production Release** | **2.83 MB** | Optimized Signed APK | [⬇️ **Download `nutorrent-release.apk`**](release/nutorrent-release.apk?raw=true) |
-| **Debug Universal** | 17.8 MB | Full Debug APK | [⬇️ **Download `nutorrent-debug.apk`**](release/nutorrent-debug.apk?raw=true) |
-| **Google Play AAB** | 3.71 MB | Android App Bundle | [`release/nutorrent-1.0.2.aab`](release/nutorrent-1.0.2.aab) |
+| **Production Release** | **2.86 MB** | Optimized Signed APK | [⬇️ **Download `nutorrent-release.apk`**](release/nutorrent-release.apk?raw=true) |
+| **Debug Universal** | 18.4 MB | Full Debug APK | [⬇️ **Download `nutorrent-debug.apk`**](release/nutorrent-debug.apk?raw=true) |
+| **Google Play AAB** | 5.28 MB | Android App Bundle | [`release/nutorrent-1.0.4.aab`](release/nutorrent-1.0.4.aab) |
 
 ---
 
@@ -116,7 +116,7 @@ NuTorrent is verified against a rigorous automated test harness:
 
 ```
 > Task :app:testDebugUnitTest
-BUILD SUCCESSFUL — 172 tests passed across 37 test suites (0 failures)
+BUILD SUCCESSFUL — 208 tests passed across 45 test suites (0 failures)
 ```
 
 - ✅ Bencode encoder and decoder with 32-level recursion safety guards.
@@ -148,7 +148,7 @@ cd NuTorrent
 # Or build the Debug APK
 ./gradlew assembleDebug
 
-# Run all 172 unit tests
+# Run all 208 unit tests
 ./gradlew testDebugUnitTest
 ```
 

@@ -177,6 +177,22 @@ class HttpTrackerClient(
             }
         }
 
+        val peers6Element = root["peers6"]
+        if (peers6Element is BencodeElement.BString) {
+            val peer6Bytes = peers6Element.value
+            val count6 = peer6Bytes.size / 18
+            for (i in 0 until count6) {
+                try {
+                    val endpoint = PeerEndpoint.fromCompactIpv6(peer6Bytes, i * 18)
+                    if (endpoint.port > 0 && !peers.contains(endpoint)) {
+                        peers.add(endpoint)
+                    }
+                } catch (e: Exception) {
+                    Lg.w(LogCategory.TRACKER, "Failed to parse IPv6 peer at index $i", e)
+                }
+            }
+        }
+
         Lg.i(LogCategory.TRACKER, "[TRACKER] response: peers=${peers.size} interval=${interval}s")
 
         return TrackerAnnounceResponse(

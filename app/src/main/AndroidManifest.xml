@@ -102,6 +102,7 @@
             android:name=".service.TorrentDownloadService"
             android:enabled="true"
             android:exported="false"
+            android:stopWithTask="false"
             android:foregroundServiceType="dataSync" />
 
         <provider

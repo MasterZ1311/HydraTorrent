@@ -12,8 +12,12 @@ import java.nio.ByteOrder
  */
 data class PexMessage(
     val added: List<PeerEndpoint> = emptyList(),
-    val dropped: List<PeerEndpoint> = emptyList()
+    val dropped: List<PeerEndpoint> = emptyList(),
+    val added6: List<PeerEndpoint> = emptyList(),
+    val dropped6: List<PeerEndpoint> = emptyList()
 ) {
+    val allAdded: List<PeerEndpoint> get() = added + added6
+    val allDropped: List<PeerEndpoint> get() = dropped + dropped6
     fun toBencodeBytes(): ByteArray {
         val root = linkedMapOf<String, BencodeElement>()
 
@@ -43,7 +47,33 @@ data class PexMessage(
             root["dropped"] = BencodeElement.BString(buf.array())
         }
 
+        encodeCompactIpv6(added6.filter { it.isIpv6 && it.port in 1..65535 })?.let {
+            root["added6"] = BencodeElement.BString(it)
+        }
+        encodeCompactIpv6(dropped6.filter { it.isIpv6 && it.port in 1..65535 })?.let {
+            root["dropped6"] = BencodeElement.BString(it)
+        }
+
         return BencodeEncoder.encode(BencodeElement.BDictionary(root))
+    }
+
+    private fun encodeCompactIpv6(peers: List<PeerEndpoint>): ByteArray? {
+        if (peers.isEmpty()) return null
+        val out = ByteBuffer.allocate(peers.size * 18).order(ByteOrder.BIG_ENDIAN)
+        var count = 0
+        for (peer in peers) {
+            try {
+                val addr = java.net.InetAddress.getByName(peer.ip)
+                val raw = addr.address
+                if (raw.size == 16) {
+                    out.put(raw)
+                    out.putShort(peer.port.toShort())
+                    count++
+                }
+            } catch (_: Exception) {}
+        }
+        if (count == 0) return null
+        return out.array().copyOf(count * 18)
     }
 
     private fun isValidIpv4(ip: String): Boolean {
@@ -96,7 +126,29 @@ data class PexMessage(
                 }
             }
 
-            return PexMessage(addedList, droppedList)
+            val added6List = mutableListOf<PeerEndpoint>()
+            val added6Bytes = root.getByteArray("added6")
+            if (added6Bytes != null) {
+                for (i in 0 until added6Bytes.size / 18) {
+                    try {
+                        val ep = PeerEndpoint.fromCompactIpv6(added6Bytes, i * 18)
+                        if (ep.port > 0) added6List.add(ep)
+                    } catch (_: Exception) {}
+                }
+            }
+
+            val dropped6List = mutableListOf<PeerEndpoint>()
+            val dropped6Bytes = root.getByteArray("dropped6")
+            if (dropped6Bytes != null) {
+                for (i in 0 until dropped6Bytes.size / 18) {
+                    try {
+                        val ep = PeerEndpoint.fromCompactIpv6(dropped6Bytes, i * 18)
+                        if (ep.port > 0) dropped6List.add(ep)
+                    } catch (_: Exception) {}
+                }
+            }
+
+            return PexMessage(addedList, droppedList, added6List, dropped6List)
         }
     }
 }

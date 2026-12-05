@@ -36,7 +36,164 @@ interface TorrentStorage {
     var selectedFileIndices: Set<Int>?
         get() = null
         set(_) {}
+    fun cleanupParts() {}
     fun close()
+}
+
+/**
+ * Compact packed binary store for boundary slices of pieces that overlap
+ * deselected (DO_NOT_DOWNLOAD) files, avoiding sparse/unwanted files in Downloads
+ * while preserving exact SHA-1 verification and seeding across file boundaries.
+ */
+class BoundaryPartStore(val partsDir: File) {
+    private data class SliceSegment(
+        val fileIndex: Int,
+        val fileOffset: Long,
+        val dataOffset: Long,
+        val length: Int
+    )
+
+    private val lock = Any()
+    private val segmentsByFile = mutableMapOf<Int, MutableList<SliceSegment>>()
+    private var dataRaf: RandomAccessFile? = null
+    private var loaded = false
+
+    private fun ensureLoaded() {
+        if (loaded) return
+        loaded = true
+        if (!partsDir.exists()) return
+        val indexFile = File(partsDir, "index.bin")
+        val dataFile = File(partsDir, "data.bin")
+        if (!indexFile.exists() || !dataFile.exists()) return
+        try {
+            java.io.DataInputStream(java.io.BufferedInputStream(indexFile.inputStream())).use { inp ->
+                val count = inp.readInt()
+                repeat(count) {
+                    val fileIdx = inp.readInt()
+                    val fileOff = inp.readLong()
+                    val dataOff = inp.readLong()
+                    val len = inp.readInt()
+                    if (len > 0) {
+                        segmentsByFile.getOrPut(fileIdx) { mutableListOf() }
+                            .add(SliceSegment(fileIdx, fileOff, dataOff, len))
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            segmentsByFile.clear()
+        }
+    }
+
+    private fun getOrOpenDataRaf(): RandomAccessFile {
+        dataRaf?.let { return it }
+        if (!partsDir.exists()) partsDir.mkdirs()
+        return RandomAccessFile(File(partsDir, "data.bin"), "rw").also { dataRaf = it }
+    }
+
+    private fun persistIndex() {
+        if (!partsDir.exists()) partsDir.mkdirs()
+        val indexFile = File(partsDir, "index.bin")
+        val tmpFile = File(partsDir, "index.bin.tmp")
+        val allSegments = segmentsByFile.values.flatten()
+        java.io.DataOutputStream(java.io.BufferedOutputStream(tmpFile.outputStream())).use { out ->
+            out.writeInt(allSegments.size)
+            for (seg in allSegments) {
+                out.writeInt(seg.fileIndex)
+                out.writeLong(seg.fileOffset)
+                out.writeLong(seg.dataOffset)
+                out.writeInt(seg.length)
+            }
+        }
+        if (indexFile.exists()) indexFile.delete()
+        tmpFile.renameTo(indexFile)
+    }
+
+    fun writeSlice(fileIndex: Int, fileOffset: Long, data: ByteArray, bufferOffset: Int, byteCount: Int) {
+        if (byteCount <= 0) return
+        synchronized(lock) {
+            ensureLoaded()
+            val raf = getOrOpenDataRaf()
+            val list = segmentsByFile.getOrPut(fileIndex) { mutableListOf() }
+            val existing = list.firstOrNull { it.fileOffset == fileOffset && it.length == byteCount }
+            if (existing != null) {
+                raf.seek(existing.dataOffset)
+                raf.write(data, bufferOffset, byteCount)
+                return
+            }
+            val dataOffset = raf.length()
+            raf.seek(dataOffset)
+            raf.write(data, bufferOffset, byteCount)
+            list.add(SliceSegment(fileIndex, fileOffset, dataOffset, byteCount))
+            persistIndex()
+        }
+    }
+
+    fun hasSlice(fileIndex: Int, fileOffset: Long, byteCount: Int): Boolean {
+        if (byteCount <= 0) return true
+        synchronized(lock) {
+            ensureLoaded()
+            val list = segmentsByFile[fileIndex] ?: return false
+            val targetEnd = fileOffset + byteCount
+            var cursor = fileOffset
+            val sorted = list.sortedBy { it.fileOffset }
+            for (seg in sorted) {
+                val segEnd = seg.fileOffset + seg.length
+                if (segEnd <= cursor) continue
+                if (seg.fileOffset > cursor) return false
+                cursor = maxOf(cursor, segEnd)
+                if (cursor >= targetEnd) return true
+            }
+            return cursor >= targetEnd
+        }
+    }
+
+    fun readSlice(fileIndex: Int, fileOffset: Long, dest: ByteArray, destOffset: Int, byteCount: Int): Boolean {
+        if (byteCount <= 0) return true
+        synchronized(lock) {
+            ensureLoaded()
+            val list = segmentsByFile[fileIndex] ?: return false
+            val raf = try {
+                if (!File(partsDir, "data.bin").exists()) return false
+                getOrOpenDataRaf()
+            } catch (_: Exception) {
+                return false
+            }
+            val targetEnd = fileOffset + byteCount
+            var cursor = fileOffset
+            val sorted = list.sortedBy { it.fileOffset }
+            for (seg in sorted) {
+                val segEnd = seg.fileOffset + seg.length
+                if (segEnd <= cursor) continue
+                if (seg.fileOffset > cursor) return false
+                val overlapStart = cursor
+                val overlapEnd = minOf(targetEnd, segEnd)
+                val len = (overlapEnd - overlapStart).toInt()
+                val segInternalOffset = overlapStart - seg.fileOffset
+                val destPos = destOffset + (overlapStart - fileOffset).toInt()
+                raf.seek(seg.dataOffset + segInternalOffset)
+                raf.readFully(dest, destPos, len)
+                cursor = overlapEnd
+                if (cursor >= targetEnd) return true
+            }
+            return cursor >= targetEnd
+        }
+    }
+
+    fun close() {
+        synchronized(lock) {
+            try {
+                dataRaf?.close()
+            } catch (_: Exception) {}
+            dataRaf = null
+        }
+    }
+
+    fun cleanup() {
+        close()
+        try {
+            if (partsDir.exists()) partsDir.deleteRecursively()
+        } catch (_: Exception) {}
+    }
 }
 
 /**
@@ -53,6 +210,13 @@ open class FileTorrentStorage(
 ) : TorrentStorage {
 
     private val openFiles = mutableMapOf<Int, RandomAccessFile>()
+    private val boundaryStore by lazy {
+        val partsRoot = context?.filesDir?.let { File(it, ".nutorrent_parts") } ?: File(baseDir, ".nutorrent_parts")
+        BoundaryPartStore(File(partsRoot, metadata.torrentId.hex))
+    }
+
+    private fun isFileSelected(fileIndex: Int): Boolean =
+        selectedFileIndices?.contains(fileIndex) ?: true
 
     private fun resolveAndValidateFile(relativePath: String): File {
         val targetFile = File(baseDir, relativePath)
@@ -256,6 +420,10 @@ open class FileTorrentStorage(
 
         for (fileMeta in metadata.files) {
             val slice = fileMeta.intersection(globalOffset, rangeEnd) ?: continue
+            if (!isFileSelected(fileMeta.index)) {
+                boundaryStore.writeSlice(fileMeta.index, slice.fileOffset, data, slice.bufferOffset, slice.byteCount)
+                continue
+            }
             val raf = getOrOpenFile(fileMeta.index)
             synchronized(raf) {
                 try {
@@ -274,6 +442,11 @@ open class FileTorrentStorage(
 
         for (fileMeta in metadata.files) {
             val slice = fileMeta.intersection(globalOffset, rangeEnd) ?: continue
+            if (!isFileSelected(fileMeta.index)) {
+                if (boundaryStore.readSlice(fileMeta.index, slice.fileOffset, buffer, slice.bufferOffset, slice.byteCount)) {
+                    continue
+                }
+            }
             val raf = getOrOpenFile(fileMeta.index)
             synchronized(raf) {
                 try {
@@ -318,6 +491,9 @@ open class FileTorrentStorage(
                 val slice = fileMeta.intersection(offset, rangeEnd) ?: continue
                 val actualLength = fileLengths[fileMeta.index]
                 if (actualLength < slice.fileOffset + slice.byteCount) {
+                    if (!isFileSelected(fileMeta.index) && boundaryStore.hasSlice(fileMeta.index, slice.fileOffset, slice.byteCount)) {
+                        continue
+                    }
                     hasMissingOrTruncatedData = true
                     break
                 }
@@ -373,7 +549,12 @@ open class FileTorrentStorage(
         }
     }
 
+    override fun cleanupParts() {
+        boundaryStore.cleanup()
+    }
+
     override fun close() {
+        boundaryStore.close()
         for (raf in openFiles.values) {
             try {
                 raf.close()
@@ -418,18 +599,35 @@ class DocumentFileTorrentStorage(
     private val fileUriMap = mutableMapOf<Int, Uri>()
     private val openPfds = mutableMapOf<Int, ParcelFileDescriptor>()
     private val openChannels = mutableMapOf<Int, CachedPfdChannel>()
+    private val boundaryStore by lazy {
+        BoundaryPartStore(File(File(context.filesDir, ".nutorrent_parts"), metadata.torrentId.hex))
+    }
+
+    private fun isFileSelected(fileIndex: Int): Boolean =
+        selectedFileIndices?.contains(fileIndex) ?: true
+
+    private fun resolveUriOrCreate(fileIndex: Int): Uri {
+        fileUriMap[fileIndex]?.let { return it }
+        val fileMeta = metadata.files.getOrNull(fileIndex)
+            ?: throw AppError.InaccessibleFile("file #$fileIndex", "Invalid file index")
+        val rootDoc = DocumentFile.fromTreeUri(context, treeUri)
+            ?: throw AppError.StorageProviderUnavailable(treeUri.toString())
+        val doc = getOrCreateDocumentFile(rootDoc, fileMeta.relativePath)
+        fileUriMap[fileIndex] = doc.uri
+        return doc.uri
+    }
 
     private fun getOrOpenChannel(fileIndex: Int): CachedPfdChannel {
         return openChannels.getOrPut(fileIndex) {
-            val uri = fileUriMap[fileIndex]
-                ?: throw AppError.InaccessibleFile("file #$fileIndex", "File URI not resolved")
-            val pfd = try {
-                context.contentResolver.openFileDescriptor(uri, "rw")
-                    ?: throw AppError.InaccessibleFile("file #$fileIndex", "ContentResolver returned null descriptor")
-            } catch (e: Exception) {
-                throw AppError.InaccessibleFile("file #$fileIndex", e.message ?: "Failed opening file descriptor", e)
+            val uri = fileUriMap[fileIndex] ?: resolveUriOrCreate(fileIndex)
+            val pfd = openPfds.getOrPut(fileIndex) {
+                try {
+                    context.contentResolver.openFileDescriptor(uri, "rw")
+                        ?: throw AppError.InaccessibleFile("file #$fileIndex", "ContentResolver returned null descriptor")
+                } catch (e: Exception) {
+                    throw AppError.InaccessibleFile("file #$fileIndex", e.message ?: "Failed opening file descriptor", e)
+                }
             }
-            openPfds[fileIndex] = pfd
             CachedPfdChannel(pfd)
         }
     }
@@ -543,6 +741,10 @@ class DocumentFileTorrentStorage(
 
         for (fileMeta in metadata.files) {
             val slice = fileMeta.intersection(globalOffset, rangeEnd) ?: continue
+            if (!isFileSelected(fileMeta.index) && !fileUriMap.containsKey(fileMeta.index)) {
+                boundaryStore.writeSlice(fileMeta.index, slice.fileOffset, data, slice.bufferOffset, slice.byteCount)
+                continue
+            }
             val channelHandle = getOrOpenChannel(fileMeta.index)
             synchronized(channelHandle) {
                 try {
@@ -564,6 +766,11 @@ class DocumentFileTorrentStorage(
 
         for (fileMeta in metadata.files) {
             val slice = fileMeta.intersection(globalOffset, rangeEnd) ?: continue
+            if (!isFileSelected(fileMeta.index) && !fileUriMap.containsKey(fileMeta.index)) {
+                if (boundaryStore.readSlice(fileMeta.index, slice.fileOffset, buffer, slice.bufferOffset, slice.byteCount)) {
+                    continue
+                }
+            }
             val channelHandle = getOrOpenChannel(fileMeta.index)
             synchronized(channelHandle) {
                 try {
@@ -593,8 +800,12 @@ class DocumentFileTorrentStorage(
         if (totalPieces == 0) return@withContext
 
         val fileLengths = metadata.files.map { fileMeta ->
-            val pfd = try { getOrOpenPfd(fileMeta.index) } catch (e: Exception) { null }
-            pfd?.statSize ?: -1L
+            if (!fileUriMap.containsKey(fileMeta.index) && !isFileSelected(fileMeta.index)) {
+                -1L
+            } else {
+                val pfd = try { getOrOpenPfd(fileMeta.index) } catch (e: Exception) { null }
+                pfd?.statSize ?: -1L
+            }
         }
 
         val sha1 = MessageDigest.getInstance("SHA-1")
@@ -608,8 +819,15 @@ class DocumentFileTorrentStorage(
             var hasMissingData = false
             for (fileMeta in metadata.files) {
                 val slice = fileMeta.intersection(offset, rangeEnd) ?: continue
+                if (!fileUriMap.containsKey(fileMeta.index) && !isFileSelected(fileMeta.index)) {
+                    if (!boundaryStore.hasSlice(fileMeta.index, slice.fileOffset, slice.byteCount)) {
+                        hasMissingData = true
+                        break
+                    }
+                    continue
+                }
                 val actualLength = fileLengths[fileMeta.index]
-                if (actualLength >= 0L && actualLength < slice.fileOffset + slice.byteCount) {
+                if (actualLength < 0L || actualLength < slice.fileOffset + slice.byteCount) {
                     hasMissingData = true
                     break
                 }
@@ -688,7 +906,12 @@ class DocumentFileTorrentStorage(
         }
     }
 
+    override fun cleanupParts() {
+        boundaryStore.cleanup()
+    }
+
     override fun close() {
+        boundaryStore.close()
         for (handle in openChannels.values) {
             handle.close()
         }
