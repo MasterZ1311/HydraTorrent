@@ -548,7 +548,7 @@ fun SettingsScreen(
             }
 
             // Background & Pinned Notifications section
-            SettingsSection(title = "BACKGROUND & PINNED NOTIFICATIONS") {
+            SettingsSection(title = "PERMISSIONS & BACKGROUND") {
                 val powerManager = androidx.compose.runtime.remember(context) {
                     context.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager
                 }
@@ -565,11 +565,22 @@ fun SettingsScreen(
                         androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
                     )
                 }
+                var hasStoragePerm by androidx.compose.runtime.remember {
+                    androidx.compose.runtime.mutableStateOf(
+                        com.nutorrent.core.util.PermissionManager.hasStoragePermission(context)
+                    )
+                }
                 var channelImportance by androidx.compose.runtime.remember {
                     androidx.compose.runtime.mutableIntStateOf(
                         notifManager?.getNotificationChannel(com.nutorrent.service.TorrentDownloadService.CHANNEL_ID)?.importance
                             ?: android.app.NotificationManager.IMPORTANCE_DEFAULT
                     )
+                }
+                val permissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                    contract = androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+                ) {
+                    hasStoragePerm = com.nutorrent.core.util.PermissionManager.hasStoragePermission(context)
+                    areNotificationsEnabled = androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
                 }
                 val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
                 androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
@@ -577,6 +588,7 @@ fun SettingsScreen(
                         if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
                             isIgnoringBattery = powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true
                             areNotificationsEnabled = androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
+                            hasStoragePerm = com.nutorrent.core.util.PermissionManager.hasStoragePermission(context)
                             channelImportance = notifManager?.getNotificationChannel(com.nutorrent.service.TorrentDownloadService.CHANNEL_ID)?.importance
                                 ?: android.app.NotificationManager.IMPORTANCE_DEFAULT
                         }
@@ -588,7 +600,52 @@ fun SettingsScreen(
                 val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
                 val warnTextColor = if (isLight) com.nutorrent.ui.theme.NuWarningDark else com.nutorrent.ui.theme.NuWarning
                 val okTextColor = if (isLight) com.nutorrent.ui.theme.NuSuccessDark else com.nutorrent.ui.theme.NuSuccess
+                val storagePerms = com.nutorrent.core.util.PermissionManager.requiredStoragePermissions()
+                val notifPerms = com.nutorrent.core.util.PermissionManager.requiredNotificationPermissions()
+                val hasPublicFolder = com.nutorrent.core.util.PermissionManager.hasPublicFolderAccess(settings.defaultDownloadPath)
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text("File & Storage Access", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            val storageSummary = when {
+                                storagePerms.isNotEmpty() && !hasStoragePerm -> "Not granted — tap Allow to read .torrent files from shared storage"
+                                hasPublicFolder -> "Public Downloads folder granted (SAF)"
+                                storagePerms.isNotEmpty() -> "File access granted — tap Folder to use public Downloads"
+                                else -> "App-specific storage active — tap Folder for public Downloads"
+                            }
+                            Text(
+                                text = storageSummary,
+                                fontSize = 12.sp,
+                                color = when {
+                                    storagePerms.isNotEmpty() && !hasStoragePerm -> warnTextColor
+                                    hasPublicFolder || hasStoragePerm -> okTextColor
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = {
+                                if (storagePerms.isNotEmpty() && !hasStoragePerm) {
+                                    permissionLauncher.launch(storagePerms)
+                                } else {
+                                    folderPickerLauncher.launch(null)
+                                }
+                            },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                if (storagePerms.isNotEmpty() && !hasStoragePerm) "Allow" else "Folder",
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -613,21 +670,30 @@ fun SettingsScreen(
                         }
                         androidx.compose.material3.OutlinedButton(
                             onClick = {
-                                val intent = android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                                    putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
-                                }
-                                try {
-                                    context.startActivity(intent)
-                                } catch (_: Exception) {
-                                    val fallback = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                        data = android.net.Uri.fromParts("package", context.packageName, null)
+                                if (!areNotificationsEnabled && notifPerms.isNotEmpty()) {
+                                    permissionLauncher.launch(notifPerms)
+                                } else {
+                                    val intent = android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                        putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
                                     }
-                                    try { context.startActivity(fallback) } catch (_: Exception) {}
+                                    try {
+                                        context.startActivity(intent)
+                                    } catch (_: Exception) {
+                                        val fallback = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                            data = android.net.Uri.fromParts("package", context.packageName, null)
+                                        }
+                                        try { context.startActivity(fallback) } catch (_: Exception) {}
+                                    }
                                 }
                             },
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                         ) {
-                            Text("Configure", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                if (!areNotificationsEnabled && notifPerms.isNotEmpty()) "Allow" else "Configure",
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
 

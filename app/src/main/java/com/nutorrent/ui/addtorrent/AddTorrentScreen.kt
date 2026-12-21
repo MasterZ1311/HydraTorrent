@@ -144,6 +144,23 @@ fun AddTorrentScreen(
     var showPasteMagnetDialog by remember { mutableStateOf(false) }
     var magnetInputText by remember { mutableStateOf("") }
     var magnetInputError by remember { mutableStateOf<String?>(null) }
+    var retryTrigger by remember { mutableStateOf(0) }
+    val legacyStoragePerms = remember { com.nutorrent.core.util.PermissionManager.requiredStoragePermissions() }
+    var hasLegacyStoragePerm by remember {
+        mutableStateOf(com.nutorrent.core.util.PermissionManager.hasStoragePermission(context))
+    }
+
+    val storagePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        hasLegacyStoragePerm = com.nutorrent.core.util.PermissionManager.hasStoragePermission(context)
+        if (results.values.any { it } || hasLegacyStoragePerm) {
+            isLoading = true
+            errorMessage = null
+            errorKind = null
+            retryTrigger++
+        }
+    }
 
     val chooseAnotherFileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -172,7 +189,7 @@ fun AddTorrentScreen(
         }
     }
 
-    LaunchedEffect(activeFileUri) {
+    LaunchedEffect(activeFileUri, retryTrigger) {
         withContext(Dispatchers.IO) {
             try {
                 val bytes = readUriBytes(context, activeFileUri)
@@ -417,6 +434,10 @@ fun AddTorrentScreen(
                 retryLabel = "Choose Another File",
                 secondaryLabel = "Paste Magnet Link Instead",
                 onSecondaryClick = { showPasteMagnetDialog = true },
+                showLegacyStorageSteps = legacyStoragePerms.isNotEmpty(),
+                onRequestLegacyPermission = if (legacyStoragePerms.isNotEmpty() && !hasLegacyStoragePerm) {
+                    { storagePermissionLauncher.launch(legacyStoragePerms) }
+                } else null,
                 onRetry = {
                     chooseAnotherFileLauncher.launch(arrayOf("*/*", "application/x-bittorrent"))
                 },

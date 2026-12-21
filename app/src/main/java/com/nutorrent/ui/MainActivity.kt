@@ -326,6 +326,9 @@ fun NuTorrentAppNavigation(
     }
 
     if (!userSettings.hasCompletedOnboarding && torrentsList.isEmpty()) {
+        val onboardingPermLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.RequestMultiplePermissions()
+        ) { /* OS handles result cleanly */ }
         OnboardingFlow(
             onComplete = {
                 scope.launch {
@@ -333,9 +336,63 @@ fun NuTorrentAppNavigation(
                 }
             },
             onChooseDownloadFolder = { onboardingFolderPicker.launch(null) },
+            onRequestStoragePermission = {
+                val perms = com.nutorrent.core.util.PermissionManager.requiredStoragePermissions()
+                if (perms.isNotEmpty()) onboardingPermLauncher.launch(perms)
+            },
             onRequestNotificationPermission = onRequestNotificationPermission
         )
         return
+    }
+
+    var permissionVersion by remember { mutableStateOf(0) }
+    val multiPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        permissionVersion++
+    }
+    var showPermissionsDialog by remember {
+        mutableStateOf(
+            !userSettings.hasShownPermissionPrompt &&
+                com.nutorrent.core.util.PermissionManager.missingRuntimePermissions(context).isNotEmpty()
+        )
+    }
+
+    // Refresh permission badge states whenever returning from OS Settings
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                permissionVersion++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    if (showPermissionsDialog) {
+        com.nutorrent.ui.components.PermissionsDialog(
+            defaultDownloadPath = userSettings.defaultDownloadPath,
+            permissionVersion = permissionVersion,
+            onRequestStorage = {
+                val perms = com.nutorrent.core.util.PermissionManager.requiredStoragePermissions()
+                if (perms.isNotEmpty()) multiPermissionLauncher.launch(perms)
+            },
+            onChoosePublicFolder = { onboardingFolderPicker.launch(null) },
+            onRequestNotifications = onRequestNotificationPermission,
+            onGrantAll = {
+                val missing = com.nutorrent.core.util.PermissionManager.missingRuntimePermissions(context)
+                if (missing.isNotEmpty()) {
+                    multiPermissionLauncher.launch(missing)
+                }
+                showPermissionsDialog = false
+                settingsRepo.updateSettings(settingsRepo.settings.value.copy(hasShownPermissionPrompt = true))
+            },
+            onDismiss = {
+                showPermissionsDialog = false
+                settingsRepo.updateSettings(settingsRepo.settings.value.copy(hasShownPermissionPrompt = true))
+            }
+        )
     }
 
     LaunchedEffect(incomingData) {

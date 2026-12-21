@@ -64,6 +64,7 @@ fun PermissionDeniedScreen(
     secondaryLabel: String? = null,
     onSecondaryClick: (() -> Unit)? = null,
     showLegacyStorageSteps: Boolean = android.os.Build.VERSION.SDK_INT <= android.os.Build.VERSION_CODES.S_V2,
+    onRequestLegacyPermission: (() -> Unit)? = null,
     onRetry: () -> Unit = {},
     onDismiss: (() -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -243,15 +244,38 @@ fun PermissionDeniedScreen(
         Spacer(modifier = Modifier.height(28.dp))
 
         // Primary CTA button (matches its actual action)
-        Button(
-            onClick = onRetry,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp),
-            shape = RoundedCornerShape(10.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-        ) {
-            Text(retryLabel, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        if (onRequestLegacyPermission != null) {
+            Button(
+                onClick = onRequestLegacyPermission,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+            ) {
+                Text("Allow File Access", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = onRetry,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Text(retryLabel, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            }
+        } else {
+            Button(
+                onClick = onRetry,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+            ) {
+                Text(retryLabel, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            }
         }
 
         if (secondaryLabel != null && onSecondaryClick != null) {

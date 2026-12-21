@@ -35,6 +35,7 @@ data class UserSettings(
     val lifetimeUploadedBytes: Long = 0L,
     val completedTorrentsCount: Int = 0,
     val hasCompletedOnboarding: Boolean = false,
+    val hasShownPermissionPrompt: Boolean = false,
     val preferredLayoutMode: String = "AUTO" // "AUTO", "CARDS", "TABLE"
 )
 
@@ -91,6 +92,7 @@ class SettingsRepository(private val context: Context) {
             lifetimeUploadedBytes = prefs.getLong("lifetime_uploaded", 0L),
             completedTorrentsCount = prefs.getInt("completed_torrents_count", 0),
             hasCompletedOnboarding = prefs.getBoolean("has_completed_onboarding", false),
+            hasShownPermissionPrompt = prefs.getBoolean("has_shown_permission_prompt", false),
             preferredLayoutMode = prefs.getString("preferred_layout_mode", "AUTO") ?: "AUTO"
         )
     }
@@ -124,6 +126,7 @@ class SettingsRepository(private val context: Context) {
             .putLong("lifetime_uploaded", newSettings.lifetimeUploadedBytes)
             .putInt("completed_torrents_count", newSettings.completedTorrentsCount)
             .putBoolean("has_completed_onboarding", newSettings.hasCompletedOnboarding)
+            .putBoolean("has_shown_permission_prompt", newSettings.hasShownPermissionPrompt)
             .putString("preferred_layout_mode", newSettings.preferredLayoutMode)
             .apply()
         _settings.value = newSettings

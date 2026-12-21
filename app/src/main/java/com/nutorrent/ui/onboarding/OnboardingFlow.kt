@@ -59,6 +59,7 @@ private data class OnboardingStep(
 fun OnboardingFlow(
     onComplete: () -> Unit,
     onChooseDownloadFolder: () -> Unit = {},
+    onRequestStoragePermission: () -> Unit = {},
     onRequestNotificationPermission: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -203,11 +204,25 @@ fun OnboardingFlow(
 
         // CTA Buttons
         if (pagerState.currentPage == 0) {
-            TextButton(
-                onClick = onChooseDownloadFolder,
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.padding(bottom = 4.dp)
             ) {
-                Text("Choose Custom Folder (Optional)", fontSize = 13.sp)
+                if (android.os.Build.VERSION.SDK_INT <= android.os.Build.VERSION_CODES.S_V2) {
+                    TextButton(onClick = onRequestStoragePermission) {
+                        Text("Allow File Access", fontSize = 13.sp, maxLines = 1, softWrap = false)
+                    }
+                }
+                TextButton(onClick = onChooseDownloadFolder) {
+                    Text("Choose Public Folder", fontSize = 13.sp, maxLines = 1, softWrap = false)
+                }
+            }
+        } else if (pagerState.currentPage == 1) {
+            TextButton(
+                onClick = onRequestNotificationPermission,
+                modifier = Modifier.padding(bottom = 4.dp)
+            ) {
+                Text("Allow Notifications", fontSize = 13.sp, maxLines = 1, softWrap = false)
             }
         }
 
