@@ -290,14 +290,11 @@ object FileOpener {
     /**
      * Opens the destination folder in the system file manager.
      * Guaranteed to navigate to the phone's downloads folder or file manager.
-     * Always copies the location to clipboard as a reliable fallback.
+     * Copies the location to clipboard ONLY as a fallback if no file manager can open it,
+     * so we never silently overwrite the user's clipboard on normal opens.
      */
     fun openFolder(context: Context, destinationPath: String) {
         val trimmed = destinationPath.trim()
-
-        // Always copy path/URI to clipboard first
-        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        cm?.setPrimaryClip(ClipData.newPlainText("Folder Location", trimmed))
 
         if (trimmed.startsWith("content://", ignoreCase = true)) {
             val treeUri = Uri.parse(trimmed)
@@ -316,18 +313,17 @@ object FileOpener {
             return
         }
 
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        cm?.setPrimaryClip(ClipData.newPlainText("Folder Location", trimmed))
         Toast.makeText(
             context,
-            "Folder path copied to clipboard:\n${FormatUtils.formatStoragePath(trimmed)}",
+            "No file manager found. Path copied to clipboard:\n${FormatUtils.formatStoragePath(trimmed)}",
             Toast.LENGTH_LONG
         ).show()
     }
 
     fun openFolder(context: Context, folder: File) {
         val targetDir = if (folder.isDirectory) folder else folder.parentFile ?: folder
-
-        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        cm?.setPrimaryClip(ClipData.newPlainText("Folder Path", targetDir.absolutePath))
 
         if (tryOpenLocalFolder(context, targetDir)) {
             return
@@ -337,9 +333,11 @@ object FileOpener {
             return
         }
 
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        cm?.setPrimaryClip(ClipData.newPlainText("Folder Path", targetDir.absolutePath))
         Toast.makeText(
             context,
-            "Folder path copied to clipboard:\n${targetDir.absolutePath}",
+            "No file manager found. Path copied to clipboard:\n${targetDir.absolutePath}",
             Toast.LENGTH_LONG
         ).show()
     }

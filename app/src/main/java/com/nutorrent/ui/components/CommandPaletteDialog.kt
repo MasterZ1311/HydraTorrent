@@ -96,16 +96,17 @@ fun CommandPaletteDialog(
     val actions = remember {
         listOf(
             CommandPaletteAction("add_file", "Add Torrent File", "Open .torrent file from storage", Icons.Default.Add, "Ctrl+N", onAddFileClick),
-            CommandPaletteAction("add_magnet", "Add Magnet Link", "Paste and resolve magnet URI", Icons.Default.Link, "Ctrl+V", onAddMagnetClick),
+            CommandPaletteAction("add_magnet", "Add Magnet Link", "Paste and resolve magnet URI", Icons.Default.Link, null, onAddMagnetClick),
             CommandPaletteAction("pause_all", "Pause All Transfers", "Suspend active swarm downloads", Icons.Default.Pause, null, onPauseAllClick),
             CommandPaletteAction("resume_all", "Resume All Transfers", "Start all queued or paused downloads", Icons.Default.PlayArrow, null, onResumeAllClick),
             CommandPaletteAction("filter_dl", "View Downloading", "Show active download queue", Icons.Default.FileDownload, null, onFilterDownloading),
             CommandPaletteAction("filter_seed", "View Seeding", "Show seeding torrents", Icons.Default.FileUpload, null, onFilterSeeding),
-            CommandPaletteAction("settings", "Open Settings", "Configure bandwidth, storage and rules", Icons.Default.Settings, "Ctrl+,", onSettingsClick),
-            CommandPaletteAction("community", "Community & Referrals", "Share NuTorrent & view network stats", Icons.Default.People, null, onCommunityClick),
+            CommandPaletteAction("settings", "Open Settings", "Configure bandwidth, storage and rules", Icons.Default.Settings, null, onSettingsClick),
+            CommandPaletteAction("community", "Community & Share", "Share NuTorrent & view swarm stats", Icons.Default.People, null, onCommunityClick),
             CommandPaletteAction("clean_comp", "Clear Completed", "Remove finished torrents from queue", Icons.Default.DeleteSweep, null, onClearCompletedClick)
         )
     }
+    val showShortcuts = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
 
     val filteredActions = remember(query) {
         if (query.isBlank()) actions
@@ -134,12 +135,18 @@ fun CommandPaletteDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(focusRequester),
-                    placeholder = { Text("Type a command or search transfers...") },
+                    placeholder = {
+                        Text(
+                            text = "Search commands...",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Default.Search,
                             contentDescription = null,
-                            tint = NuPrimary
+                            tint = MaterialTheme.colorScheme.primary
                         )
                     },
                     trailingIcon = {
@@ -272,7 +279,7 @@ fun CommandPaletteDialog(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            if (action.shortcut != null) {
+                            if (showShortcuts && action.shortcut != null) {
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(4.dp))

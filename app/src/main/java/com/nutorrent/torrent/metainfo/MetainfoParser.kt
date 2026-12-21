@@ -221,13 +221,13 @@ object MetainfoParser {
      * Prevents escaping destination directory.
      */
     fun sanitizePathComponent(component: String): String {
-        // A single component cannot contain path separators or traversal
+        // A single component cannot contain path separators or traversal segments
         val trimmed = component.trim().replace('\\', '/').trim('/')
-        if (trimmed.isEmpty() || trimmed == "." || trimmed == ".." || trimmed.startsWith("../") || trimmed.contains("/../") || trimmed.endsWith("/..") || trimmed.contains("..")) {
+        if (trimmed.isEmpty() || trimmed == "." || trimmed == ".." || trimmed.startsWith("../") || trimmed.contains("/../") || trimmed.endsWith("/..")) {
             return ""
         }
 
-        // Remove dangerous characters
+        // Remove dangerous characters while preserving legitimate names like "my..file.txt"
         val clean = trimmed.replace(Regex("""[/\\:*?"<>|\x00-\x1F]"""), "_")
         if (clean.trim('_').isEmpty() || clean == ".." || clean == ".") {
             return ""

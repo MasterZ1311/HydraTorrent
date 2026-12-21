@@ -1,14 +1,18 @@
 package com.nutorrent.ui
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
@@ -21,88 +25,122 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nutorrent.NuTorrentApplication
 import com.nutorrent.core.device.NuHaptics
 import com.nutorrent.core.device.NuSoundFeedback
 import com.nutorrent.ui.addtorrent.AddTorrentScreen
+import com.nutorrent.ui.community.ReferralCommunityScreen
+import com.nutorrent.ui.components.AnimatedNuLogo
 import com.nutorrent.ui.details.TorrentDetailsScreen
 import com.nutorrent.ui.home.HomeScreen
 import com.nutorrent.ui.navigation.Screen
-import com.nutorrent.ui.settings.SettingsScreen
-import com.nutorrent.ui.community.ReferralCommunityScreen
 import com.nutorrent.ui.onboarding.OnboardingFlow
-import com.nutorrent.ui.states.RouteNotFoundScreen
+import com.nutorrent.ui.settings.SettingsScreen
 import com.nutorrent.ui.states.InvalidMagnetScreen
 import com.nutorrent.ui.states.InvalidTorrentFileScreen
+import com.nutorrent.ui.states.RouteNotFoundScreen
 import com.nutorrent.ui.states.TorrentNotFoundScreen
-import com.nutorrent.ui.theme.NuTorrentTheme
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.nutorrent.ui.components.AnimatedNuLogo
 import com.nutorrent.ui.theme.NuCyberEmerald
 import com.nutorrent.ui.theme.NuDarkBackground
+import com.nutorrent.ui.theme.NuLightBackground
 import com.nutorrent.ui.theme.NuPrimary
-
+import com.nutorrent.ui.theme.NuTorrentTheme
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
-    private val incomingIntentData = mutableStateOf<android.net.Uri?>(null)
+    private val incomingIntentData = mutableStateOf<Uri?>(null)
 
-    private fun extractIncomingUri(intent: android.content.Intent?): android.net.Uri? {
+    private fun extractIncomingUri(intent: Intent?): Uri? {
         if (intent == null) return null
+        if (intent.action == Intent.ACTION_MAIN) return null
         if (intent.data != null) return intent.data
-        if (intent.action == android.content.Intent.ACTION_SEND) {
-            val text = intent.getStringExtra(android.content.Intent.EXTRA_TEXT)
+        if (intent.action == Intent.ACTION_SEND) {
+            val text = intent.getStringExtra(Intent.EXTRA_TEXT)
             val decoded = if (!text.isNullOrBlank()) com.nutorrent.core.util.UniversalLinkDecoder.decode(text) else ""
             if (decoded.startsWith("magnet:", ignoreCase = true) || decoded.startsWith("thunder://", ignoreCase = true)) {
-                return android.net.Uri.parse(decoded)
+                return Uri.parse(decoded)
             }
             val stream = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                intent.getParcelableExtra(android.content.Intent.EXTRA_STREAM, android.net.Uri::class.java)
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
             } else {
                 @Suppress("DEPRECATION")
-                intent.getParcelableExtra(android.content.Intent.EXTRA_STREAM)
+                intent.getParcelableExtra(Intent.EXTRA_STREAM)
             }
             if (stream != null) return stream
         }
         return null
     }
 
+    private fun consumeIncomingIntent() {
+        incomingIntentData.value = null
+        // Replace activity intent so configuration changes (rotation) never replay stale VIEW/SEND intents.
+        setIntent(Intent(this, MainActivity::class.java).apply { action = Intent.ACTION_MAIN })
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        incomingIntentData.value = extractIncomingUri(intent)
+
+        // Only parse incoming URI on fresh launch, never on Activity recreation (rotation / process restore).
+        if (savedInstanceState == null) {
+            incomingIntentData.value = extractIncomingUri(intent)
+        }
 
         val app = application as NuTorrentApplication
-        val repository = app.torrentRepository
         val settingsRepo = app.settingsRepository
+
+        val initialThemeDark = when (settingsRepo.settings.value.themeMode) {
+            "DARK" -> true
+            "LIGHT" -> false
+            else -> (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+        }
+        enableEdgeToEdge(
+            statusBarStyle = if (initialThemeDark) {
+                SystemBarStyle.dark(NuDarkBackground.toArgb())
+            } else {
+                SystemBarStyle.light(NuLightBackground.toArgb(), NuLightBackground.toArgb())
+            },
+            navigationBarStyle = if (initialThemeDark) {
+                SystemBarStyle.dark(NuDarkBackground.toArgb())
+            } else {
+                SystemBarStyle.light(NuLightBackground.toArgb(), NuLightBackground.toArgb())
+            }
+        )
 
         setContent {
             val userSettings by settingsRepo.settings.collectAsStateWithLifecycle()
@@ -110,6 +148,22 @@ class MainActivity : ComponentActivity() {
                 "DARK" -> true
                 "LIGHT" -> false
                 else -> isSystemInDarkTheme()
+            }
+
+            // Keep system bars synchronized when the user switches themes dynamically
+            LaunchedEffect(isDarkTheme) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (isDarkTheme) {
+                        SystemBarStyle.dark(NuDarkBackground.toArgb())
+                    } else {
+                        SystemBarStyle.light(NuLightBackground.toArgb(), NuLightBackground.toArgb())
+                    },
+                    navigationBarStyle = if (isDarkTheme) {
+                        SystemBarStyle.dark(NuDarkBackground.toArgb())
+                    } else {
+                        SystemBarStyle.light(NuLightBackground.toArgb(), NuLightBackground.toArgb())
+                    }
+                )
             }
 
             // Screen awake flag
@@ -121,12 +175,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Notification permission for Android 13+
             val notificationPermissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestPermission()
-            ) { /* no-op or handle */ }
+            ) { /* handled cleanly by OS & Settings status indicator */ }
 
-            LaunchedEffect(Unit) {
+            val requestNotificationPermission: () -> Unit = {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     if (ContextCompat.checkSelfPermission(
                             this@MainActivity,
@@ -139,31 +192,43 @@ class MainActivity : ComponentActivity() {
             }
 
             NuTorrentTheme(darkTheme = isDarkTheme) {
-                var isAppInitializing by remember { mutableStateOf(incomingIntentData.value == null) }
+                var splashCompleted by rememberSaveable {
+                    mutableStateOf(incomingIntentData.value != null)
+                }
 
                 LaunchedEffect(Unit) {
-                    if (isAppInitializing) {
-                        kotlinx.coroutines.delay(950)
-                        isAppInitializing = false
+                    if (!splashCompleted) {
+                        kotlinx.coroutines.delay(350)
+                        splashCompleted = true
                     }
                 }
 
-                Surface(modifier = Modifier.fillMaxSize()) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         NuTorrentAppNavigation(
                             app = app,
                             incomingData = incomingIntentData.value,
+                            onIncomingConsumed = { consumeIncomingIntent() },
+                            onRequestNotificationPermission = requestNotificationPermission,
                             onOpenTorrentPicker = { launcher ->
                                 launcher.launch(arrayOf("*/*", "application/x-bittorrent"))
                             }
                         )
 
                         androidx.compose.animation.AnimatedVisibility(
-                            visible = isAppInitializing,
+                            visible = !splashCompleted,
                             enter = fadeIn(),
-                            exit = fadeOut(tween(350)) + scaleOut(targetScale = 1.05f, animationSpec = tween(350))
+                            exit = fadeOut(tween(240)) + scaleOut(targetScale = 1.03f, animationSpec = tween(240))
                         ) {
-                            NuAppSplashScreen(onDismiss = { isAppInitializing = false })
+                            NuAppSplashScreen(
+                                isDarkTheme = isDarkTheme,
+                                onDismiss = { splashCompleted = true }
+                            )
                         }
                     }
                 }
@@ -171,16 +236,49 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onNewIntent(intent: android.content.Intent) {
+    override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         incomingIntentData.value = extractIncomingUri(intent)
     }
+}
+
+private fun encodeScreen(screen: Screen): String = when (screen) {
+    is Screen.Home -> "home"
+    is Screen.Settings -> "settings"
+    is Screen.CommunityReferrals -> "community"
+    is Screen.Details -> "details:${screen.infoHash}"
+    is Screen.AddTorrent -> "add:${screen.fileUri}"
+    is Screen.TorrentNotFound -> "notfound:${screen.infoHash}"
+    is Screen.InvalidMagnet -> "invalidmagnet:${screen.rawUrl}\n${screen.errorReason}"
+    is Screen.InvalidTorrentFile -> "invalidfile:${screen.fileName}\n${screen.errorReason}"
+    is Screen.RouteNotFound -> "routenotfound"
+}
+
+private fun decodeScreen(encoded: String): Screen = when {
+    encoded == "home" -> Screen.Home
+    encoded == "settings" -> Screen.Settings
+    encoded == "community" -> Screen.CommunityReferrals
+    encoded.startsWith("details:") -> Screen.Details(encoded.removePrefix("details:"))
+    encoded.startsWith("add:") -> Screen.AddTorrent(Uri.parse(encoded.removePrefix("add:")))
+    encoded.startsWith("notfound:") -> Screen.TorrentNotFound(encoded.removePrefix("notfound:"))
+    encoded.startsWith("invalidmagnet:") -> {
+        val parts = encoded.removePrefix("invalidmagnet:").split("\n", limit = 2)
+        Screen.InvalidMagnet(parts.getOrElse(0) { "" }, parts.getOrElse(1) { "Invalid magnet URI" })
+    }
+    encoded.startsWith("invalidfile:") -> {
+        val parts = encoded.removePrefix("invalidfile:").split("\n", limit = 2)
+        Screen.InvalidTorrentFile(parts.getOrElse(0) { "" }, parts.getOrElse(1) { "Invalid torrent file" })
+    }
+    else -> Screen.Home
 }
 
 @Composable
 fun NuTorrentAppNavigation(
     app: NuTorrentApplication,
-    incomingData: android.net.Uri? = null,
+    incomingData: Uri? = null,
+    onIncomingConsumed: () -> Unit = {},
+    onRequestNotificationPermission: () -> Unit = {},
     onOpenTorrentPicker: (androidx.activity.result.ActivityResultLauncher<Array<String>>) -> Unit
 ) {
     val repository = app.torrentRepository
@@ -191,15 +289,33 @@ fun NuTorrentAppNavigation(
     val userSettings by settingsRepo.settings.collectAsState()
     val torrentsList by repository.torrentsList.collectAsState()
 
-    var currentScreen by remember { mutableStateOf<Screen>(Screen.Home) }
+    var currentScreenKey by rememberSaveable { mutableStateOf("home") }
+    val currentScreen = remember(currentScreenKey) { decodeScreen(currentScreenKey) }
+    val navigateTo: (Screen) -> Unit = { screen ->
+        currentScreenKey = encodeScreen(screen)
+    }
+
+    val onboardingFolderPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            val takeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            try {
+                context.contentResolver.takePersistableUriPermission(uri, takeFlags)
+            } catch (_: Exception) {}
+            settingsRepo.updateSettings(userSettings.copy(defaultDownloadPath = uri.toString()))
+        }
+    }
 
     if (!userSettings.hasCompletedOnboarding && torrentsList.isEmpty()) {
         OnboardingFlow(
             onComplete = {
                 scope.launch {
-                    settingsRepo.updateSettings(userSettings.copy(hasCompletedOnboarding = true))
+                    settingsRepo.updateSettings(settingsRepo.settings.value.copy(hasCompletedOnboarding = true))
                 }
-            }
+            },
+            onChooseDownloadFolder = { onboardingFolderPicker.launch(null) },
+            onRequestNotificationPermission = onRequestNotificationPermission
         )
         return
     }
@@ -207,9 +323,14 @@ fun NuTorrentAppNavigation(
     LaunchedEffect(incomingData) {
         val uri = incomingData ?: return@LaunchedEffect
         val uriStr = uri.toString()
-        if (uri.scheme.equals("magnet", ignoreCase = true) || uri.scheme.equals("thunder", ignoreCase = true) || uriStr.startsWith("magnet:", ignoreCase = true) || uriStr.startsWith("thunder://", ignoreCase = true)) {
+        if (uri.scheme.equals("magnet", ignoreCase = true) ||
+            uri.scheme.equals("thunder", ignoreCase = true) ||
+            uriStr.startsWith("magnet:", ignoreCase = true) ||
+            uriStr.startsWith("thunder://", ignoreCase = true)
+        ) {
             try {
-                val magnet = com.nutorrent.torrent.metainfo.MagnetUri.parse(uri.toString())
+                val magnet = com.nutorrent.torrent.metainfo.MagnetUri.parse(uriStr)
+                onRequestNotificationPermission()
                 scope.launch {
                     repository.addMagnetTorrent(
                         magnet = magnet,
@@ -220,15 +341,22 @@ fun NuTorrentAppNavigation(
                     NuSoundFeedback.playStartBeep(context)
                 }
             } catch (e: Exception) {
-                com.nutorrent.core.util.Lg.e(com.nutorrent.core.util.LogCategory.ENGINE, "Failed parsing magnet link from intent: $uri", e)
-                currentScreen = Screen.InvalidMagnet(
-                    rawUrl = uriStr,
-                    errorReason = e.message ?: "Failed parsing magnet URI parameters"
+                com.nutorrent.core.util.Lg.e(
+                    com.nutorrent.core.util.LogCategory.ENGINE,
+                    "Failed parsing magnet link from intent: $uri",
+                    e
+                )
+                navigateTo(
+                    Screen.InvalidMagnet(
+                        rawUrl = uriStr,
+                        errorReason = e.message ?: "Failed parsing magnet URI parameters"
+                    )
                 )
             }
         } else {
-            currentScreen = Screen.AddTorrent(uri)
+            navigateTo(Screen.AddTorrent(uri))
         }
+        onIncomingConsumed()
     }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
@@ -236,25 +364,25 @@ fun NuTorrentAppNavigation(
     ) { uri ->
         if (uri != null) {
             NuHaptics.click(context)
-            currentScreen = Screen.AddTorrent(uri)
+            navigateTo(Screen.AddTorrent(uri))
         }
     }
 
     AnimatedContent(
         targetState = currentScreen,
         transitionSpec = {
-            if (targetState is Screen.Details || targetState is Screen.AddTorrent || targetState is Screen.Settings) {
+            if (targetState is Screen.Details || targetState is Screen.AddTorrent || targetState is Screen.Settings || targetState is Screen.CommunityReferrals) {
                 (slideInVertically(
-                    initialOffsetY = { it / 5 },
-                    animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
-                ) + fadeIn(animationSpec = tween(240))) togetherWith
-                (fadeOut(animationSpec = tween(150)) + scaleOut(targetScale = 0.96f, animationSpec = tween(200)))
+                    initialOffsetY = { it / 6 },
+                    animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
+                ) + fadeIn(animationSpec = tween(200))) togetherWith
+                (fadeOut(animationSpec = tween(140)) + scaleOut(targetScale = 0.97f, animationSpec = tween(180)))
             } else {
-                (fadeIn(animationSpec = tween(240)) + scaleIn(initialScale = 0.96f, animationSpec = tween(200))) togetherWith
+                (fadeIn(animationSpec = tween(200)) + scaleIn(initialScale = 0.97f, animationSpec = tween(180))) togetherWith
                 (slideOutVertically(
-                    targetOffsetY = { it / 5 },
-                    animationSpec = tween(200)
-                ) + fadeOut(animationSpec = tween(150)))
+                    targetOffsetY = { it / 6 },
+                    animationSpec = tween(180)
+                ) + fadeOut(animationSpec = tween(140)))
             }
         },
         label = "screenTransitions"
@@ -270,14 +398,14 @@ fun NuTorrentAppNavigation(
                     },
                     onTorrentClick = { torrentId ->
                         NuHaptics.click(context)
-                        currentScreen = Screen.Details(torrentId.hex)
+                        navigateTo(Screen.Details(torrentId.hex))
                     },
                     onSettingsClick = {
                         NuHaptics.tick(context)
-                        currentScreen = Screen.Settings
+                        navigateTo(Screen.Settings)
                     },
                     onCommunityClick = {
-                        currentScreen = Screen.CommunityReferrals
+                        navigateTo(Screen.CommunityReferrals)
                     },
                     onPauseClick = { torrentId ->
                         NuHaptics.click(context)
@@ -286,6 +414,7 @@ fun NuTorrentAppNavigation(
                     onResumeClick = { torrentId ->
                         NuHaptics.click(context)
                         NuSoundFeedback.playStartBeep(context)
+                        onRequestNotificationPermission()
                         scope.launch { repository.resumeTorrent(torrentId) }
                     },
                     onDeleteClick = { torrentId, deleteFiles ->
@@ -297,7 +426,7 @@ fun NuTorrentAppNavigation(
             is Screen.AddTorrent -> {
                 BackHandler {
                     NuHaptics.tick(context)
-                    currentScreen = Screen.Home
+                    navigateTo(Screen.Home)
                 }
                 AddTorrentScreen(
                     fileUri = screen.fileUri,
@@ -306,25 +435,26 @@ fun NuTorrentAppNavigation(
                     onStartDownload = {
                         NuHaptics.heavyClick(context)
                         NuSoundFeedback.playStartBeep(context)
-                        currentScreen = Screen.Home
+                        onRequestNotificationPermission()
+                        navigateTo(Screen.Home)
                     },
                     onCancel = {
                         NuHaptics.tick(context)
-                        currentScreen = Screen.Home
+                        navigateTo(Screen.Home)
                     }
                 )
             }
             is Screen.Details -> {
                 BackHandler {
                     NuHaptics.tick(context)
-                    currentScreen = Screen.Home
+                    navigateTo(Screen.Home)
                 }
                 TorrentDetailsScreen(
                     infoHashHex = screen.infoHash,
                     repository = repository,
                     onBack = {
                         NuHaptics.tick(context)
-                        currentScreen = Screen.Home
+                        navigateTo(Screen.Home)
                     },
                     onPauseClick = { torrentId ->
                         NuHaptics.click(context)
@@ -333,111 +463,103 @@ fun NuTorrentAppNavigation(
                     onResumeClick = { torrentId ->
                         NuHaptics.click(context)
                         NuSoundFeedback.playStartBeep(context)
+                        onRequestNotificationPermission()
                         scope.launch { repository.resumeTorrent(torrentId) }
                     },
                     onDeleteClick = { torrentId, deleteFiles ->
                         NuHaptics.warning(context)
                         scope.launch {
                             repository.deleteTorrent(torrentId, deleteFiles = deleteFiles)
-                            currentScreen = Screen.Home
+                            navigateTo(Screen.Home)
                         }
                     },
                     onForceRecheckClick = { torrentId ->
                         NuHaptics.click(context)
-                        scope.launch {
-                            repository.forceRecheck(torrentId)
-                        }
+                        scope.launch { repository.forceRecheck(torrentId) }
                     },
                     onSequentialToggle = { torrentId, enabled ->
                         NuHaptics.tick(context)
-                        scope.launch {
-                            repository.setSequentialDownload(torrentId, enabled)
-                        }
+                        scope.launch { repository.setSequentialDownload(torrentId, enabled) }
                     },
                     onCategoryChange = { torrentId, category ->
                         NuHaptics.tick(context)
-                        scope.launch {
-                            repository.setCategory(torrentId, category)
-                        }
+                        scope.launch { repository.setCategory(torrentId, category) }
                     }
                 )
             }
             is Screen.Settings -> {
                 BackHandler {
                     NuHaptics.tick(context)
-                    currentScreen = Screen.Home
+                    navigateTo(Screen.Home)
                 }
                 SettingsScreen(
                     settingsRepository = settingsRepo,
                     torrentRepository = repository,
                     onBack = {
                         NuHaptics.tick(context)
-                        currentScreen = Screen.Home
+                        navigateTo(Screen.Home)
                     }
                 )
             }
             is Screen.TorrentNotFound -> {
-                BackHandler { currentScreen = Screen.Home }
+                BackHandler { navigateTo(Screen.Home) }
                 TorrentNotFoundScreen(
                     infoHashHex = screen.infoHash,
-                    onBack = { currentScreen = Screen.Home },
-                    onAddTorrentClick = {
-                        onOpenTorrentPicker(filePickerLauncher)
-                    }
+                    onBack = { navigateTo(Screen.Home) },
+                    onAddTorrentClick = { onOpenTorrentPicker(filePickerLauncher) }
                 )
             }
             is Screen.InvalidMagnet -> {
-                BackHandler { currentScreen = Screen.Home }
+                BackHandler { navigateTo(Screen.Home) }
                 InvalidMagnetScreen(
                     rawUrl = screen.rawUrl,
                     errorReason = screen.errorReason,
-                    onBack = { currentScreen = Screen.Home },
+                    onBack = { navigateTo(Screen.Home) },
                     onPasteAgain = { pastedText ->
                         try {
                             val mag = com.nutorrent.torrent.metainfo.MagnetUri.parse(pastedText)
+                            onRequestNotificationPermission()
                             scope.launch {
                                 repository.addMagnetTorrent(
                                     magnet = mag,
                                     destinationPath = settingsRepo.settings.value.defaultDownloadPath,
                                     autoStart = true
                                 )
-                                currentScreen = Screen.Home
+                                navigateTo(Screen.Home)
                             }
                         } catch (e: Exception) {
-                            currentScreen = Screen.InvalidMagnet(
-                                rawUrl = pastedText,
-                                errorReason = e.message ?: "Invalid magnet link"
+                            navigateTo(
+                                Screen.InvalidMagnet(
+                                    rawUrl = pastedText,
+                                    errorReason = e.message ?: "Invalid magnet link"
+                                )
                             )
                         }
                     },
-                    onPickTorrentFile = {
-                        onOpenTorrentPicker(filePickerLauncher)
-                    }
+                    onPickTorrentFile = { onOpenTorrentPicker(filePickerLauncher) }
                 )
             }
             is Screen.InvalidTorrentFile -> {
-                BackHandler { currentScreen = Screen.Home }
+                BackHandler { navigateTo(Screen.Home) }
                 InvalidTorrentFileScreen(
                     fileName = screen.fileName,
                     errorReason = screen.errorReason,
-                    onBack = { currentScreen = Screen.Home },
-                    onChooseAnotherFile = {
-                        onOpenTorrentPicker(filePickerLauncher)
-                    }
+                    onBack = { navigateTo(Screen.Home) },
+                    onChooseAnotherFile = { onOpenTorrentPicker(filePickerLauncher) }
                 )
             }
             is Screen.CommunityReferrals -> {
-                BackHandler { currentScreen = Screen.Home }
+                BackHandler { navigateTo(Screen.Home) }
                 ReferralCommunityScreen(
                     userSettings = userSettings,
-                    onBack = { currentScreen = Screen.Home }
+                    onBack = { navigateTo(Screen.Home) }
                 )
             }
             is Screen.RouteNotFound -> {
-                BackHandler { currentScreen = Screen.Home }
+                BackHandler { navigateTo(Screen.Home) }
                 RouteNotFoundScreen(
-                    onGoHome = { currentScreen = Screen.Home },
-                    onOpenSettings = { currentScreen = Screen.Settings }
+                    onGoHome = { navigateTo(Screen.Home) },
+                    onOpenSettings = { navigateTo(Screen.Settings) }
                 )
             }
         }
@@ -445,12 +567,17 @@ fun NuTorrentAppNavigation(
 }
 
 @Composable
-fun NuAppSplashScreen(onDismiss: () -> Unit) {
+fun NuAppSplashScreen(
+    isDarkTheme: Boolean = true,
+    onDismiss: () -> Unit
+) {
     val context = LocalContext.current
+    val bg = if (isDarkTheme) NuDarkBackground else NuLightBackground
+    val subtitleColor = if (isDarkTheme) NuCyberEmerald else MaterialTheme.colorScheme.onSurfaceVariant
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(NuDarkBackground)
+            .background(bg)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
@@ -465,7 +592,7 @@ fun NuAppSplashScreen(onDismiss: () -> Unit) {
             verticalArrangement = Arrangement.Center
         ) {
             AnimatedNuLogo(
-                size = 100.dp,
+                size = 96.dp,
                 isTransferActive = true,
                 interactive = false
             )
@@ -476,18 +603,17 @@ fun NuAppSplashScreen(onDismiss: () -> Unit) {
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.5).sp
                 ),
-                color = NuPrimary
+                color = MaterialTheme.colorScheme.primary
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "CYBER-KINETIC BITTORRENT ENGINE",
+                text = "PURE KOTLIN BITTORRENT ENGINE",
                 style = MaterialTheme.typography.labelSmall.copy(
-                    letterSpacing = 1.8.sp,
+                    letterSpacing = 1.6.sp,
                     fontWeight = FontWeight.SemiBold
                 ),
-                color = NuCyberEmerald
+                color = subtitleColor
             )
         }
     }
 }
-

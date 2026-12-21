@@ -71,6 +71,42 @@ class TorrentRepository(
         }
     }
 
+    companion object {
+        private const val MAX_INLINE_TORRENT_BLOB_BYTES = 512 * 1024 // Avoid SQLite 2 MB CursorWindow crash
+    }
+
+    private fun torrentsBlobDir(): File = File(context.filesDir, "torrents").apply { if (!exists()) mkdirs() }
+
+    private fun persistRawTorrentBytes(infoHash: String, rawBytes: ByteArray): ByteArray {
+        return if (rawBytes.size > MAX_INLINE_TORRENT_BLOB_BYTES) {
+            try {
+                File(torrentsBlobDir(), "$infoHash.torrent").writeBytes(rawBytes)
+                ByteArray(0)
+            } catch (_: Exception) {
+                rawBytes
+            }
+        } else {
+            rawBytes
+        }
+    }
+
+    private fun loadRawTorrentBytes(entity: TorrentEntity): ByteArray {
+        if (entity.rawTorrentBytes.isNotEmpty()) return entity.rawTorrentBytes
+        val diskFile = File(torrentsBlobDir(), "${entity.infoHash}.torrent")
+        return if (diskFile.exists()) {
+            try { diskFile.readBytes() } catch (_: Exception) { ByteArray(0) }
+        } else {
+            ByteArray(0)
+        }
+    }
+
+    private fun deleteRawTorrentDiskBlob(infoHash: String) {
+        try {
+            val diskFile = File(torrentsBlobDir(), "$infoHash.torrent")
+            if (diskFile.exists()) diskFile.delete()
+        } catch (_: Exception) {}
+    }
+
     private fun tickerFlow(periodMillis: Long = 1000L): Flow<Unit> = flow {
         while (true) {
             emit(Unit)
@@ -97,13 +133,30 @@ class TorrentRepository(
 
                 if (session != null) {
                     val sessState = session.state.value
-                    if (sessState == TorrentState.SEEDING && entity.state != TorrentState.SEEDING.name) {
+                    val sessProgress = session.progress.value
+                    val isDone = sessState == TorrentState.SEEDING || sessState == TorrentState.COMPLETED
+                    if (isDone && (entity.state != TorrentState.SEEDING.name || !entity.isCompleted)) {
                         scope.launch(Dispatchers.IO) {
-                            dao.updateState(entity.infoHash, TorrentState.SEEDING.name)
+                            dao.updateStateAndCompletion(entity.infoHash, TorrentState.SEEDING.name, true)
+                            dao.updateProgressCache(
+                                entity.infoHash,
+                                sessProgress.completedPieces,
+                                sessProgress.verifiedBytes,
+                                true
+                            )
+                        }
+                    } else if (sessProgress.completedPieces > entity.completedPieces && sessProgress.completedPieces % 10 == 0) {
+                        scope.launch(Dispatchers.IO) {
+                            dao.updateProgressCache(
+                                entity.infoHash,
+                                sessProgress.completedPieces,
+                                sessProgress.verifiedBytes,
+                                isDone
+                            )
                         }
                     }
                     state = sessState
-                    progress = session.progress.value
+                    progress = sessProgress
                     err = session.lastError.value
                     pauseReason = session.pauseReason.value
                 } else if (fetcher != null) {
@@ -125,7 +178,8 @@ class TorrentRepository(
                     progress = TorrentProgress(
                         totalBytes = entity.totalLength,
                         totalPieces = entity.piecesCount,
-                        verifiedBytes = if (state == TorrentState.COMPLETED) entity.totalLength else 0L
+                        completedPieces = if (state == TorrentState.COMPLETED || entity.isCompleted) entity.piecesCount else entity.completedPieces,
+                        verifiedBytes = if (state == TorrentState.COMPLETED || entity.isCompleted) entity.totalLength else entity.verifiedBytes
                     )
                     err = entity.lastError?.let { AppError.UnexpectedError(it) }
                     pauseReason = PauseReason.NONE
@@ -208,9 +262,11 @@ class TorrentRepository(
                     continue
                 }
 
-                val metadata = MetainfoParser.parse(entity.rawTorrentBytes)
+                val storedRawBytes = loadRawTorrentBytes(entity)
+                if (storedRawBytes.isEmpty()) continue
+                val metadata = MetainfoParser.parse(storedRawBytes)
                 val selected = decodeSelectedFiles(entity.selectedFiles, metadata.files.size)
-                val rawInfoBytes = MetainfoParser.extractInfoBytes(entity.rawTorrentBytes)
+                val rawInfoBytes = MetainfoParser.extractInfoBytes(storedRawBytes)
                 val storage = com.nutorrent.data.storage.TorrentStorageFactory.create(
                     context = context,
                     destinationPath = effectiveDestPath,
@@ -262,7 +318,7 @@ class TorrentRepository(
             totalLength = metadata.totalLength,
             pieceLength = metadata.pieceLength,
             piecesCount = metadata.piecesCount,
-            rawTorrentBytes = rawBytes,
+            rawTorrentBytes = persistRawTorrentBytes(infoHex, rawBytes),
             destinationPath = resolvedDestPath,
             state = if (autoStart) TorrentState.DOWNLOADING.name else TorrentState.PAUSED.name,
             selectedFiles = encodeSelectedFiles(selectedFileIndices, metadata.files.size)
@@ -396,7 +452,7 @@ class TorrentRepository(
                     totalLength = metadata.totalLength,
                     pieceLength = metadata.pieceLength,
                     piecesCount = metadata.piecesCount,
-                    rawTorrentBytes = fullTorrentBytes,
+                    rawTorrentBytes = persistRawTorrentBytes(infoHex, fullTorrentBytes),
                     state = if (autoStart) TorrentState.DOWNLOADING.name else TorrentState.PAUSED.name
                 )
                 val validSelected = selectedFileIndices
@@ -502,26 +558,29 @@ class TorrentRepository(
         dao.updateLastError(torrentId.hex, null)
         dao.updateState(torrentId.hex, TorrentState.DOWNLOADING.name)
         com.nutorrent.service.TorrentDownloadService.start(context, ensurePinned = true)
-        if (engine.getSession(torrentId) == null && entity != null && !entity.isMagnet && entity.rawTorrentBytes.isNotEmpty()) {
-            try {
-                val metadata = MetainfoParser.parse(entity.rawTorrentBytes)
-                val selected = decodeSelectedFiles(entity.selectedFiles, metadata.files.size)
-                val rawInfoBytes = MetainfoParser.extractInfoBytes(entity.rawTorrentBytes)
-                val storage = com.nutorrent.data.storage.TorrentStorageFactory.create(
-                    context = context,
-                    destinationPath = effectiveDest,
-                    metadata = metadata,
-                    selectedFileIndices = selected,
-                    onDestinationChanged = { newPath ->
-                        scope.launch(Dispatchers.IO) {
-                            dao.updateDestinationPath(entity.infoHash, newPath)
+        if (engine.getSession(torrentId) == null && entity != null && !entity.isMagnet) {
+            val storedRawBytes = loadRawTorrentBytes(entity)
+            if (storedRawBytes.isNotEmpty()) {
+                try {
+                    val metadata = MetainfoParser.parse(storedRawBytes)
+                    val selected = decodeSelectedFiles(entity.selectedFiles, metadata.files.size)
+                    val rawInfoBytes = MetainfoParser.extractInfoBytes(storedRawBytes)
+                    val storage = com.nutorrent.data.storage.TorrentStorageFactory.create(
+                        context = context,
+                        destinationPath = effectiveDest,
+                        metadata = metadata,
+                        selectedFileIndices = selected,
+                        onDestinationChanged = { newPath ->
+                            scope.launch(Dispatchers.IO) {
+                                dao.updateDestinationPath(entity.infoHash, newPath)
+                            }
                         }
-                    }
-                )
-                val session = engine.createSession(metadata, storage, rawInfoBytes = rawInfoBytes)
-                session.applySelectedFiles(selected)
-            } catch (e: Exception) {
-                Lg.e(LogCategory.STORAGE, "Failed to restore session on resume for ${entity.name}", e)
+                    )
+                    val session = engine.createSession(metadata, storage, rawInfoBytes = rawInfoBytes)
+                    session.applySelectedFiles(selected)
+                } catch (e: Exception) {
+                    Lg.e(LogCategory.STORAGE, "Failed to restore session on resume for ${entity.name}", e)
+                }
             }
         }
         engine.resumeSession(torrentId)
@@ -530,17 +589,45 @@ class TorrentRepository(
     suspend fun deleteTorrent(torrentId: TorrentId, deleteFiles: Boolean) = withContext(Dispatchers.IO) {
         engine.cancelMetadataFetch(torrentId)
         val entity = dao.getTorrent(torrentId.hex)
-        engine.getSession(torrentId)?.storage?.cleanupParts()
-        engine.removeSession(torrentId)
+        val existingSession = engine.getSession(torrentId)
+        val filePaths = existingSession?.metadata?.files?.map { it.relativePath }
+            ?: dao.getFilesForTorrent(torrentId.hex).map { it.relativePath }
+        // Wait for all in-flight verification/write/upload jobs to exit before deleting files
+        // so closed storage can never recreate a 0-byte ghost file.
+        engine.removeSessionAndJoin(torrentId)
+        existingSession?.storage?.cleanupParts()
+        com.nutorrent.data.storage.FastResumeManager.remove(torrentId.hex)
+        deleteRawTorrentDiskBlob(torrentId.hex)
         dao.deleteTorrent(torrentId.hex)
 
         if (deleteFiles && entity != null) {
             try {
-                val dir = File(entity.destinationPath)
-                // If single file
-                val targetFile = File(dir, entity.name)
-                if (targetFile.exists()) {
-                    targetFile.deleteRecursively()
+                val dest = entity.destinationPath.trim()
+                if (dest.startsWith("content://", ignoreCase = true)) {
+                    val treeUri = android.net.Uri.parse(dest)
+                    val root = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, treeUri)
+                    if (root != null && root.exists()) {
+                        if (entity.name.isNotBlank()) {
+                            root.findFile(entity.name)?.delete()
+                        }
+                        for (rel in filePaths) {
+                            com.nutorrent.core.util.FileOpener.findDocumentFile(context, treeUri, rel)?.delete()
+                        }
+                    }
+                } else {
+                    val dir = File(dest)
+                    val canonicalBase = dir.canonicalFile
+                    val basePrefix = canonicalBase.path.let { if (it.endsWith(File.separator)) it else it + File.separator }
+                    val targetRoot = File(canonicalBase, entity.name).canonicalFile
+                    if (targetRoot.path.startsWith(basePrefix) && targetRoot.exists()) {
+                        targetRoot.deleteRecursively()
+                    }
+                    for (rel in filePaths) {
+                        val candidate = File(canonicalBase, rel).canonicalFile
+                        if (candidate.path.startsWith(basePrefix) && candidate.exists()) {
+                            candidate.deleteRecursively()
+                        }
+                    }
                 }
             } catch (e: Exception) {
                 Lg.w(LogCategory.STORAGE, "Failed to delete files for torrent ${torrentId.hex}", e)

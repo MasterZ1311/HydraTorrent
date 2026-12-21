@@ -23,9 +23,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Movie
 import com.nutorrent.core.model.AppError
 import com.nutorrent.core.model.ErrorAction
 import com.nutorrent.ui.states.TorrentNotFoundScreen
@@ -118,7 +121,21 @@ fun TorrentDetailsScreen(
     onSequentialToggle: (TorrentId, Boolean) -> Unit = { _, _ -> },
     onCategoryChange: (TorrentId, String) -> Unit = { _, _ -> }
 ) {
-    val torrentId = TorrentId.fromHex(infoHashHex)
+    val torrentId = remember(infoHashHex) {
+        try {
+            TorrentId.fromHex(infoHashHex)
+        } catch (_: Exception) {
+            null
+        }
+    }
+    if (torrentId == null) {
+        TorrentNotFoundScreen(
+            infoHashHex = infoHashHex,
+            onBack = onBack,
+            onAddTorrentClick = onBack
+        )
+        return
+    }
     val torrents by repository.torrentsList.collectAsStateWithLifecycle()
     val torrentItem = torrents.firstOrNull { it.torrentId == torrentId }
 
@@ -145,7 +162,6 @@ fun TorrentDetailsScreen(
     }
 
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
-    var deleteFilesChecked by remember { mutableStateOf(false) }
 
     val folderPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -190,8 +206,13 @@ fun TorrentDetailsScreen(
     val isComplete = sessionState.isFinished || sessionProgress.progressFraction >= 1f ||
         (torrentItem?.state?.isFinished == true) || ((torrentItem?.progress?.progressFraction ?: 0f) >= 1f)
 
+    // Only play celebration chime/haptic on a live transition from incomplete -> complete,
+    // never every time the user opens an already-completed torrent's details screen.
+    var prevComplete by remember(infoHashHex) { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(isComplete) {
-        if (isComplete) {
+        val wasComplete = prevComplete
+        prevComplete = isComplete
+        if (wasComplete == false && isComplete) {
             NuHaptics.celebrate(context)
             NuSoundFeedback.playCompletionChime(context)
         }
@@ -525,37 +546,15 @@ fun StickyTransferSummaryHeader(
                     }
                 },
                 modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
             ) {
                 Icon(
                     if (isComplete) Icons.Default.FileOpen else Icons.Default.Description,
                     contentDescription = null,
-                    modifier = Modifier.size(14.dp)
+                    modifier = Modifier.size(15.dp)
                 )
-                Spacer(modifier = Modifier.width(3.dp))
-                Text(if (isComplete) "Open" else "Files", fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-
-            OutlinedButton(
-                onClick = onForceRecheckClick,
-                modifier = Modifier.weight(1.1f),
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
-            ) {
-                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(14.dp))
-                Spacer(modifier = Modifier.width(3.dp))
-                Text("Recheck", fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-
-            IconButton(
-                onClick = onDeleteClick,
-                modifier = Modifier.size(36.dp)
-            ) {
-                Icon(
-                    Icons.Default.DeleteOutline,
-                    contentDescription = "Delete",
-                    tint = NuError,
-                    modifier = Modifier.size(20.dp)
-                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(if (isComplete) "Open File" else "View Files", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
 
@@ -622,49 +621,6 @@ fun OverviewTab(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Main status card
-        item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
-                    .padding(16.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = FormatUtils.formatPercent(progress.progressFraction),
-                        fontSize = 28.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    StatusBadge(state = state, pauseReason = item.pauseReason)
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-                PieceProgressBar(
-                    progress = progress.progressFraction,
-                    downloadSpeedBps = progress.downloadSpeedBps,
-                    isActive = state.isActive && state != TorrentState.PAUSED,
-                    isFinished = state.isFinished || progress.progressFraction >= 1f
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Text(
-                    text = "${FormatUtils.formatBytes(progress.verifiedBytes)} of ${FormatUtils.formatBytes(item.totalLength)} verified",
-                    fontSize = 13.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
         if (state.isFinished || progress.progressFraction >= 1f) {
             item {
                 val context = androidx.compose.ui.platform.LocalContext.current
@@ -896,35 +852,37 @@ fun OverviewTab(
                 val clipboardManager = androidx.compose.ui.platform.LocalClipboardManager.current
                 val context = androidx.compose.ui.platform.LocalContext.current
                 var copiedPath by remember { mutableStateOf(false) }
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = {
-                            com.nutorrent.core.util.FileOpener.openPrimaryTarget(
-                                context = context,
-                                destinationPath = item.destinationPath,
-                                torrentName = item.name
-                            )
-                        },
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                if (!(state.isFinished || progress.progressFraction >= 1f)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Open File", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            com.nutorrent.core.util.FileOpener.openFolder(context, item.destinationPath)
-                        },
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
-                    ) {
-                        Icon(Icons.Default.Folder, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Open Folder", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Button(
+                            onClick = {
+                                com.nutorrent.core.util.FileOpener.openPrimaryTarget(
+                                    context = context,
+                                    destinationPath = item.destinationPath,
+                                    torrentName = item.name
+                                )
+                            },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Open File", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                com.nutorrent.core.util.FileOpener.openFolder(context, item.destinationPath)
+                            },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                        ) {
+                            Icon(Icons.Default.Folder, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Open Folder", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
                 Row(
@@ -1167,9 +1125,16 @@ private fun FileItemRow(
     val verified = if (isTorrentComplete) file.length else (session?.availableVerifiedRange(file.index) ?: 0L)
     val pct = if (isTorrentComplete) 100 else if (file.length > 0) ((verified.toDouble() / file.length.toDouble()) * 100).toInt() else 0
     val leafName = file.relativePath.replace('\\', '/').substringAfterLast('/')
+    val ext = leafName.substringAfterLast('.', "").lowercase()
+    val fileIcon = when (ext) {
+        "mp4", "mkv", "avi", "mov", "webm", "m4v", "ts" -> Icons.Default.Movie
+        "mp3", "flac", "wav", "aac", "m4a", "ogg" -> Icons.Default.AudioFile
+        "txt", "nfo", "md", "pdf", "epub", "srt", "vtt" -> Icons.Default.Description
+        else -> Icons.AutoMirrored.Filled.InsertDriveFile
+    }
     val isComplete = (pct >= 100 || isTorrentComplete) && destinationPath.isNotBlank()
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = if (isNested) 16.dp else 0.dp)
@@ -1192,40 +1157,77 @@ private fun FileItemRow(
                 }
             }
             .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
-            modifier = Modifier.weight(1f).padding(end = 8.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                if (isComplete) Icons.Default.PlayArrow else Icons.Default.Description,
+                fileIcon,
                 contentDescription = null,
                 tint = if (isComplete) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(20.dp)
             )
-            Spacer(modifier = Modifier.width(8.dp))
-            Column {
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = leafName,
                     fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "${FormatUtils.formatBytes(file.length)} • $pct% verified",
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = if (isComplete) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = "${FormatUtils.formatBytes(file.length)} • $pct% verified${if (isComplete) " • Tap to open" else ""}",
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = if (isComplete) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            }
+            if (!isComplete) {
+                val (pBg, pText, pLabel) = when (priority) {
+                    FilePriority.HIGH -> Triple(NuWarning.copy(alpha = 0.2f), NuWarning, "HIGH")
+                    FilePriority.NORMAL -> Triple(NuPrimary.copy(alpha = 0.15f), MaterialTheme.colorScheme.primary, "NORMAL")
+                    FilePriority.LOW -> Triple(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant, "LOW")
+                    FilePriority.DO_NOT_DOWNLOAD -> Triple(NuError.copy(alpha = 0.2f), NuError, "SKIP")
+                }
+
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(pBg)
+                        .clickable(enabled = session != null) {
+                            val nextPriority = when (priority) {
+                                FilePriority.NORMAL -> FilePriority.HIGH
+                                FilePriority.HIGH -> FilePriority.LOW
+                                FilePriority.LOW -> FilePriority.DO_NOT_DOWNLOAD
+                                FilePriority.DO_NOT_DOWNLOAD -> FilePriority.NORMAL
+                            }
+                            onPriorityChanged(nextPriority)
+                        }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = pLabel,
+                        color = pText,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (isComplete) {
-                IconButton(
+        if (isComplete) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
                     onClick = {
                         com.nutorrent.core.util.FileOpener.openFile(
                             context = context,
@@ -1234,30 +1236,26 @@ private fun FileItemRow(
                             displayName = leafName
                         )
                     },
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.FileOpen,
-                        contentDescription = "Open",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
+                    Icon(Icons.Default.FileOpen, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Open", fontSize = 12.sp, maxLines = 1)
                 }
-                IconButton(
+                OutlinedButton(
                     onClick = {
                         com.nutorrent.core.util.FileOpener.openFolder(
                             context = context,
                             destinationPath = destinationPath
                         )
                     },
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Folder,
-                        contentDescription = "Locate",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
-                    )
+                    Icon(Icons.Default.Folder, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Locate", fontSize = 12.sp, maxLines = 1)
                 }
                 IconButton(
                     onClick = {
@@ -1266,46 +1264,15 @@ private fun FileItemRow(
                             destinationPath = destinationPath,
                             relativePath = file.relativePath
                         )
-                    },
-                    modifier = Modifier.size(28.dp)
+                    }
                 ) {
                     Icon(
                         imageVector = Icons.Default.Share,
                         contentDescription = "Share",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
-            }
-
-            val (pBg, pText, pLabel) = when (priority) {
-                FilePriority.HIGH -> Triple(NuWarning.copy(alpha = 0.2f), NuWarning, "HIGH")
-                FilePriority.NORMAL -> Triple(NuPrimary.copy(alpha = 0.15f), NuPrimary, "NORMAL")
-                FilePriority.LOW -> Triple(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant, "LOW")
-                FilePriority.DO_NOT_DOWNLOAD -> Triple(NuError.copy(alpha = 0.2f), NuError, "SKIP")
-            }
-
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(pBg)
-                    .clickable(enabled = session != null) {
-                        val nextPriority = when (priority) {
-                            FilePriority.NORMAL -> FilePriority.HIGH
-                            FilePriority.HIGH -> FilePriority.LOW
-                            FilePriority.LOW -> FilePriority.DO_NOT_DOWNLOAD
-                            FilePriority.DO_NOT_DOWNLOAD -> FilePriority.NORMAL
-                        }
-                        onPriorityChanged(nextPriority)
-                    }
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = pLabel,
-                    color = pText,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold
-                )
             }
         }
     }
@@ -1371,9 +1338,10 @@ private fun LegendIndicator(color: androidx.compose.ui.graphics.Color, label: St
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier = Modifier
-                .size(8.dp)
+                .size(9.dp)
                 .clip(RoundedCornerShape(2.dp))
                 .background(color)
+                .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(2.dp))
         )
         Spacer(modifier = Modifier.width(4.dp))
         Text(text = label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1408,13 +1376,15 @@ fun PeersTab(peers: List<PeerStateInfo>) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     Text(
                         text = peer.endpoint.toString(),
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     val statusText = when {
                         !peer.isHandshakeComplete -> "Connecting..."

@@ -43,20 +43,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.FileOpen
-import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
@@ -254,9 +256,9 @@ fun HomeScreen(
 
     var searchQuery by remember { mutableStateOf("") }
     var isSearchActive by remember { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
 
     var deleteTorrentTarget by remember { mutableStateOf<TorrentSummaryItem?>(null) }
-    var deleteFilesChecked by remember { mutableStateOf(false) }
 
     var showEngineStatusDialog by remember { mutableStateOf(false) }
     var showAddChooserDialog by remember { mutableStateOf(false) }
@@ -289,7 +291,6 @@ fun HomeScreen(
     var isSelectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(emptySet<TorrentId>()) }
     var showBatchDeleteDialog by remember { mutableStateOf(false) }
-    var batchDeleteFilesChecked by remember { mutableStateOf(false) }
 
     // Command palette & layout view mode
     var showCommandPalette by remember { mutableStateOf(false) }
@@ -320,23 +321,38 @@ fun HomeScreen(
     val completedCount = torrents.count { it.state.isFinished || it.progress.progressFraction >= 1f }
     val errorCount = torrents.count { it.state == TorrentState.ERROR }
 
-    val app = context.applicationContext as? com.nutorrent.NuTorrentApplication
-    val totalDownSpeed by (app?.torrentEngine?.totalDownloadSpeedBps?.collectAsStateWithLifecycle() ?: remember { mutableLongStateOf(0L) })
-    val totalUpSpeed by (app?.torrentEngine?.totalUploadSpeedBps?.collectAsStateWithLifecycle() ?: remember { mutableLongStateOf(0L) })
+    // Single source of truth for speeds so header gauge and cards always agree
+    val totalDownSpeed = remember(torrents) { torrents.sumOf { it.progress.downloadSpeedBps } }
+    val totalUpSpeed = remember(torrents) { torrents.sumOf { it.progress.uploadSpeedBps } }
 
-
-    val clipboardText = remember(torrents) {
-        try {
-            clipboardManager.getText()?.text?.trim()
-        } catch (e: Exception) {
-            null
+    // Read clipboard ONLY once when Home resumes with window focus (never on 1 Hz torrent ticks!)
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val windowInfo = androidx.compose.ui.platform.LocalWindowInfo.current
+    var clipboardText by remember { mutableStateOf<String?>(null) }
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner, windowInfo.isWindowFocused) {
+        fun readIfFocused() {
+            if (windowInfo.isWindowFocused) {
+                clipboardText = try {
+                    clipboardManager.getText()?.text?.trim()
+                } catch (_: Exception) {
+                    null
+                }
+            }
         }
+        readIfFocused()
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                readIfFocused()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     var dismissedClipboardMagnet by remember { mutableStateOf<String?>(null) }
     val isMagnetInClipboard = clipboardText != null &&
-            clipboardText.startsWith("magnet:", ignoreCase = true) &&
+            clipboardText!!.startsWith("magnet:", ignoreCase = true) &&
             clipboardText != dismissedClipboardMagnet &&
-            torrents.none { clipboardText.contains(it.torrentId.hex, ignoreCase = true) }
+            torrents.none { clipboardText!!.contains(it.torrentId.hex, ignoreCase = true) }
 
     val filteredTorrents = remember(torrents, optimisticStates.toMap(), selectedCategory, searchQuery, currentSortOrder, sortAscending) {
         val mapped = torrents.map { item ->
@@ -427,18 +443,29 @@ fun HomeScreen(
             ) {
                 TopAppBar(
                     title = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            AnimatedNuLogo(
-                                size = 32.dp,
-                                isTransferActive = downloadingCount > 0 || seedingCount > 0,
-                                interactive = true,
-                                onClick = { showEngineStatusDialog = true }
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
+                        if (!isWideScreen) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                AnimatedNuLogo(
+                                    size = 30.dp,
+                                    isTransferActive = downloadingCount > 0 || seedingCount > 0,
+                                    interactive = true,
+                                    onClick = { showEngineStatusDialog = true }
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = "NuTorrent",
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = (-0.5).sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        } else {
                             Text(
-                                text = "NuTorrent",
+                                text = selectedCategory.label,
                                 fontWeight = FontWeight.Bold,
-                                letterSpacing = (-0.5).sp,
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
@@ -447,37 +474,84 @@ fun HomeScreen(
                         }
                     },
                     actions = {
-                        IconButton(onClick = { showCommandPalette = true }) {
-                            Icon(
-                                imageVector = Icons.Default.Terminal,
-                                contentDescription = "Command Palette (Ctrl+K)",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        IconButton(onClick = {
-                            isTableView = !isTableView
-                            appSettings?.let { current ->
-                                (context.applicationContext as? com.nutorrent.NuTorrentApplication)?.settingsRepository?.updateSettings(
-                                    current.copy(preferredLayoutMode = if (isTableView) "TABLE" else "CARDS")
+                        if (isWideScreen) {
+                            IconButton(onClick = { showCommandPalette = true }) {
+                                Icon(
+                                    imageVector = Icons.Default.Terminal,
+                                    contentDescription = "Command Palette (Ctrl+K)",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                        }) {
-                            Icon(
-                                imageVector = if (isTableView) Icons.Default.ViewAgenda else Icons.Default.TableChart,
-                                contentDescription = if (isTableView) "Switch to Cards" else "Switch to Table View",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            IconButton(onClick = {
+                                isTableView = !isTableView
+                                appSettings?.let { current ->
+                                    (context.applicationContext as? com.nutorrent.NuTorrentApplication)?.settingsRepository?.updateSettings(
+                                        current.copy(preferredLayoutMode = if (isTableView) "TABLE" else "CARDS")
+                                    )
+                                }
+                            }) {
+                                Icon(
+                                    imageVector = if (isTableView) Icons.Default.ViewAgenda else Icons.Default.TableChart,
+                                    contentDescription = if (isTableView) "Switch to Cards" else "Switch to Table View",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            IconButton(onClick = {
+                                isSelectionMode = !isSelectionMode
+                                if (!isSelectionMode) selectedIds = emptySet()
+                            }) {
+                                Icon(
+                                    imageVector = Icons.Default.SelectAll,
+                                    contentDescription = if (isSelectionMode) "Cancel Selection" else "Select Multiple",
+                                    tint = if (isSelectionMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Box(contentAlignment = Alignment.Center) {
+                                IconButton(onClick = { showSortMenu = true }) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.Sort,
+                                        contentDescription = "Sort",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = showSortMenu,
+                                    onDismissRequest = { showSortMenu = false }
+                                ) {
+                                    TorrentSortOrder.values().forEach { order ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = order.label,
+                                                    fontWeight = if (currentSortOrder == order) FontWeight.Bold else FontWeight.Normal,
+                                                    color = if (currentSortOrder == order) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                                )
+                                            },
+                                            trailingIcon = {
+                                                if (currentSortOrder == order) {
+                                                    Icon(
+                                                        imageVector = if (sortAscending) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
+                                                        contentDescription = if (sortAscending) "Ascending" else "Descending",
+                                                        modifier = Modifier.size(16.dp),
+                                                        tint = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+                                            },
+                                            onClick = {
+                                                if (currentSortOrder == order) {
+                                                    sortAscending = !sortAscending
+                                                } else {
+                                                    currentSortOrder = order
+                                                    sortAscending = false
+                                                }
+                                                showSortMenu = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
                         }
-                        IconButton(onClick = {
-                            isSelectionMode = !isSelectionMode
-                            if (!isSelectionMode) selectedIds = emptySet()
-                        }) {
-                            Icon(
-                                imageVector = Icons.Default.SelectAll,
-                                contentDescription = if (isSelectionMode) "Cancel Selection" else "Select Multiple",
-                                tint = if (isSelectionMode) NuPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+
                         IconButton(onClick = { isSearchActive = !isSearchActive }) {
                             Icon(
                                 imageVector = if (isSearchActive) Icons.Default.Clear else Icons.Default.Search,
@@ -485,56 +559,124 @@ fun HomeScreen(
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Box(contentAlignment = Alignment.Center) {
-                            IconButton(onClick = { showSortMenu = true }) {
+
+                        if (!isWideScreen) {
+                            IconButton(onClick = onSettingsClick) {
                                 Icon(
-                                    imageVector = Icons.Default.FilterList,
-                                    contentDescription = "Sort",
+                                    imageVector = Icons.Default.Settings,
+                                    contentDescription = "Settings",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            DropdownMenu(
-                                expanded = showSortMenu,
-                                onDismissRequest = { showSortMenu = false }
-                            ) {
-                                TorrentSortOrder.values().forEach { order ->
+                            Box(contentAlignment = Alignment.Center) {
+                                IconButton(onClick = { showOverflowMenu = true }) {
+                                    Icon(
+                                        imageVector = Icons.Default.MoreVert,
+                                        contentDescription = "More options",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = showOverflowMenu,
+                                    onDismissRequest = { showOverflowMenu = false }
+                                ) {
                                     DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = order.label,
-                                                fontWeight = if (currentSortOrder == order) FontWeight.Bold else FontWeight.Normal,
-                                                color = if (currentSortOrder == order) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                        text = { Text("Sort: ${currentSortOrder.label}") },
+                                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = null) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            showSortMenu = true
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(if (isTableView) "Card View" else "Table View") },
+                                        leadingIcon = {
+                                            Icon(
+                                                if (isTableView) Icons.Default.ViewAgenda else Icons.Default.TableChart,
+                                                contentDescription = null
                                             )
                                         },
-                                        trailingIcon = {
-                                            if (currentSortOrder == order) {
-                                                Icon(
-                                                    imageVector = if (sortAscending) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
-                                                    contentDescription = if (sortAscending) "Ascending" else "Descending",
-                                                    modifier = Modifier.size(16.dp),
-                                                    tint = MaterialTheme.colorScheme.primary
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            isTableView = !isTableView
+                                            appSettings?.let { current ->
+                                                (context.applicationContext as? com.nutorrent.NuTorrentApplication)?.settingsRepository?.updateSettings(
+                                                    current.copy(preferredLayoutMode = if (isTableView) "TABLE" else "CARDS")
                                                 )
                                             }
-                                        },
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(if (isSelectionMode) "Cancel Selection" else "Select Multiple") },
+                                        leadingIcon = { Icon(Icons.Default.SelectAll, contentDescription = null) },
+                                        enabled = torrents.isNotEmpty(),
                                         onClick = {
-                                            if (currentSortOrder == order) {
-                                                sortAscending = !sortAscending
-                                            } else {
-                                                currentSortOrder = order
-                                                sortAscending = false
-                                            }
-                                            showSortMenu = false
+                                            showOverflowMenu = false
+                                            isSelectionMode = !isSelectionMode
+                                            if (!isSelectionMode) selectedIds = emptySet()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Command Palette") },
+                                        leadingIcon = { Icon(Icons.Default.Terminal, contentDescription = null) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            showCommandPalette = true
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Community & Share") },
+                                        leadingIcon = { Icon(Icons.Default.People, contentDescription = null) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            onCommunityClick()
                                         }
                                     )
                                 }
+                                DropdownMenu(
+                                    expanded = showSortMenu,
+                                    onDismissRequest = { showSortMenu = false }
+                                ) {
+                                    TorrentSortOrder.values().forEach { order ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = order.label,
+                                                    fontWeight = if (currentSortOrder == order) FontWeight.Bold else FontWeight.Normal,
+                                                    color = if (currentSortOrder == order) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                                )
+                                            },
+                                            trailingIcon = {
+                                                if (currentSortOrder == order) {
+                                                    Icon(
+                                                        imageVector = if (sortAscending) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
+                                                        contentDescription = if (sortAscending) "Ascending" else "Descending",
+                                                        modifier = Modifier.size(16.dp),
+                                                        tint = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+                                            },
+                                            onClick = {
+                                                if (currentSortOrder == order) {
+                                                    sortAscending = !sortAscending
+                                                } else {
+                                                    currentSortOrder = order
+                                                    sortAscending = false
+                                                }
+                                                showSortMenu = false
+                                            }
+                                        )
+                                    }
+                                }
                             }
-                        }
-                        IconButton(onClick = onSettingsClick) {
-                            Icon(
-                                imageVector = Icons.Default.Settings,
-                                contentDescription = "Settings",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        } else {
+                            IconButton(onClick = onSettingsClick) {
+                                Icon(
+                                    imageVector = Icons.Default.Settings,
+                                    contentDescription = "Settings",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -565,66 +707,68 @@ fun HomeScreen(
                     )
                 }
 
-                // Category Filter Chips
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    items(TorrentCategory.values()) { category ->
-                        val count = when (category) {
-                            TorrentCategory.ALL -> torrents.size
-                            TorrentCategory.DOWNLOADING -> downloadingCount
-                            TorrentCategory.SEEDING -> seedingCount
-                            TorrentCategory.PAUSED -> pausedCount
-                            TorrentCategory.COMPLETED -> completedCount
-                            TorrentCategory.ERROR -> errorCount
+                // Category Filter Chips (compact screens; wide screens already have sidebar nav)
+                if (!isWideScreen || pausedCount > 0 || errorCount > 0) {
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        items(TorrentCategory.values()) { category ->
+                            if (isWideScreen && category != TorrentCategory.PAUSED && category != TorrentCategory.ERROR) return@items
+                            val count = when (category) {
+                                TorrentCategory.ALL -> torrents.size
+                                TorrentCategory.DOWNLOADING -> downloadingCount
+                                TorrentCategory.SEEDING -> seedingCount
+                                TorrentCategory.PAUSED -> pausedCount
+                                TorrentCategory.COMPLETED -> completedCount
+                                TorrentCategory.ERROR -> errorCount
+                            }
+                            if (category != TorrentCategory.ALL && count == 0 && selectedCategory != category) return@items
+                            FilterChip(
+                                selected = selectedCategory == category,
+                                onClick = { selectedCategory = category },
+                                label = { Text("${category.label} ($count)") }
+                            )
                         }
-                        if (category != TorrentCategory.ALL && count == 0 && selectedCategory != category) return@items
-                        FilterChip(
-                            selected = selectedCategory == category,
-                            onClick = { selectedCategory = category },
-                            label = { Text("${category.label} ($count)") }
-                        )
                     }
                 }
 
-                // Clipboard Magnet Detection Banner with Magnetic Flux & Pulse
-                val magnetTransition = rememberInfiniteTransition(label = "magnetFlux")
-                val magnetGlowAlpha by magnetTransition.animateFloat(
-                    initialValue = 0.35f,
-                    targetValue = 0.85f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(1100),
-                        repeatMode = RepeatMode.Reverse
-                    ),
-                    label = "magnetGlow"
-                )
-                val magnetRingScale by magnetTransition.animateFloat(
-                    initialValue = 0.85f,
-                    targetValue = 1.35f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(1500, easing = LinearEasing),
-                        repeatMode = RepeatMode.Restart
-                    ),
-                    label = "magnetRingScale"
-                )
-                val magnetRingAlpha by magnetTransition.animateFloat(
-                    initialValue = 0.8f,
-                    targetValue = 0.0f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(1500, easing = LinearEasing),
-                        repeatMode = RepeatMode.Restart
-                    ),
-                    label = "magnetRingAlpha"
-                )
-
+                // Clipboard Magnet Detection Banner — only allocate infinite animations when visible!
                 AnimatedVisibility(
                     visible = isMagnetInClipboard,
                     enter = fadeIn(spring(dampingRatio = 0.75f)) + expandVertically(spring(dampingRatio = 0.75f)),
                     exit = fadeOut(tween(150)) + shrinkVertically(tween(150))
                 ) {
+                    val magnetTransition = rememberInfiniteTransition(label = "magnetFlux")
+                    val magnetGlowAlpha by magnetTransition.animateFloat(
+                        initialValue = 0.35f,
+                        targetValue = 0.85f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(1100),
+                            repeatMode = RepeatMode.Reverse
+                        ),
+                        label = "magnetGlow"
+                    )
+                    val magnetRingScale by magnetTransition.animateFloat(
+                        initialValue = 0.85f,
+                        targetValue = 1.35f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(1500, easing = LinearEasing),
+                            repeatMode = RepeatMode.Restart
+                        ),
+                        label = "magnetRingScale"
+                    )
+                    val magnetRingAlpha by magnetTransition.animateFloat(
+                        initialValue = 0.8f,
+                        targetValue = 0.0f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(1500, easing = LinearEasing),
+                            repeatMode = RepeatMode.Restart
+                        ),
+                        label = "magnetRingAlpha"
+                    )
                     androidx.compose.material3.Card(
                         colors = androidx.compose.material3.CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer
@@ -634,7 +778,7 @@ fun HomeScreen(
                             .padding(horizontal = 16.dp, vertical = 6.dp)
                             .border(
                                 1.5.dp,
-                                NuPrimary.copy(alpha = magnetGlowAlpha),
+                                MaterialTheme.colorScheme.primary.copy(alpha = magnetGlowAlpha),
                                 RoundedCornerShape(12.dp)
                             )
                     ) {
@@ -646,7 +790,6 @@ fun HomeScreen(
                                 modifier = Modifier.size(36.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                // Magnetic expanding flux ring
                                 Box(
                                     modifier = Modifier
                                         .size(36.dp)
@@ -656,19 +799,19 @@ fun HomeScreen(
                                             alpha = magnetRingAlpha
                                         }
                                         .clip(CircleShape)
-                                        .border(1.5.dp, NuPrimary, CircleShape)
+                                        .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
                                 )
                                 Box(
                                     modifier = Modifier
                                         .size(32.dp)
                                         .clip(CircleShape)
-                                        .background(NuPrimary.copy(alpha = 0.2f)),
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         Icons.Default.Link,
                                         contentDescription = "Magnet Link",
-                                        tint = NuPrimary,
+                                        tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -687,7 +830,7 @@ fun HomeScreen(
                                         modifier = Modifier
                                             .size(6.dp)
                                             .clip(CircleShape)
-                                            .background(NuPrimary)
+                                            .background(MaterialTheme.colorScheme.primary)
                                     )
                                 }
                                 Text(
@@ -708,7 +851,7 @@ fun HomeScreen(
                                 modifier = Modifier.height(32.dp),
                                 shape = RoundedCornerShape(8.dp)
                             ) {
-                                Text("Attract ⚡", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                Text("Add", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                             }
                             Spacer(modifier = Modifier.width(4.dp))
                             IconButton(
@@ -764,12 +907,14 @@ fun HomeScreen(
             }
         },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = { showAddChooserDialog = true },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary
-            ) {
-                Icon(Icons.Default.Add, contentDescription = "Add Torrent")
+            if (!isWideScreen) {
+                FloatingActionButton(
+                    onClick = { showAddChooserDialog = true },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Add Torrent")
+                }
             }
         },
         containerColor = MaterialTheme.colorScheme.background
@@ -916,7 +1061,6 @@ fun HomeScreen(
                         onResumeClick = { handleResume(item.torrentId) },
                         onDeleteClick = {
                             deleteTorrentTarget = item
-                            deleteFilesChecked = false
                         },
                         onMoveUp = { repository.moveUpInQueue(item.torrentId) },
                         onMoveDown = { repository.moveDownInQueue(item.torrentId) },
@@ -937,52 +1081,6 @@ fun HomeScreen(
 
     if (showEngineStatusDialog) {
         NuAboutEngineDialog(onDismiss = { showEngineStatusDialog = false })
-    }
-
-    if (showBatchDeleteDialog) {
-        AlertDialog(
-            onDismissRequest = { showBatchDeleteDialog = false },
-            title = { Text("Delete ${selectedIds.size} Torrents?") },
-            text = {
-                Column {
-                    Text("Are you sure you want to remove the ${selectedIds.size} selected torrent transfers?")
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable { batchDeleteFilesChecked = !batchDeleteFilesChecked }
-                    ) {
-                        Checkbox(
-                            checked = batchDeleteFilesChecked,
-                            onCheckedChange = { batchDeleteFilesChecked = it }
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Also delete downloaded data from disk", fontSize = 13.sp)
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        NuHaptics.warning(context)
-                        val toDelete = selectedIds.toList()
-                        selectedIds = emptySet()
-                        isSelectionMode = false
-                        showBatchDeleteDialog = false
-                        for (id in toDelete) {
-                            onDeleteClick(id, batchDeleteFilesChecked)
-                        }
-                    },
-                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text("Delete")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showBatchDeleteDialog = false }) {
-                    Text("Cancel")
-                }
-            }
-        )
     }
 
     // Add Options Chooser Dialog
@@ -1107,7 +1205,11 @@ fun HomeScreen(
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
-                                    text = magnetParseError ?: "Invalid magnet link",
+                                    text = if (magnetParseError?.startsWith("The torrent file") == true) {
+                                magnetParseError?.substringAfter(": ", magnetParseError ?: "") ?: "Invalid magnet link"
+                            } else {
+                                magnetParseError ?: "Invalid magnet link"
+                            },
                                     color = MaterialTheme.colorScheme.error,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium
@@ -1375,44 +1477,6 @@ fun HomeScreen(
                     onDeleteClick(it.torrentId, false)
                 }
             }
-        )
-    }
-
-    if (showMagnetTroubleshoot) {
-        EdgeCaseTroubleshootDialog(
-            details = EdgeCaseDetails(
-                categoryBadge = "MALFORMED // MAGNET URI",
-                badgeColor = com.nutorrent.ui.theme.NuError,
-                simpleHeadline = "Invalid Magnet Link",
-                simpleGlance = "The link you pasted is missing required swarm parameters or was truncated when copied.",
-                whatHappened = "NuTorrent could not extract the exact-topic hash (xt=urn:btih:) from the provided text. BitTorrent clients require this 40-character hex or 32-character Base32 string to find peers in the swarm.",
-                whyItHappened = listOf(
-                    "The link was only partially highlighted before copying.",
-                    "The text is a regular webpage URL (http://) instead of a magnet: link.",
-                    "The source website uses an unsupported or proprietary URI format."
-                ),
-                troubleshootingSteps = listOf(
-                    TroubleshootingStep(
-                        stepNumber = 1,
-                        title = "Copy the full link address",
-                        description = "In your browser, long-press the magnet icon or download button, then select \"Copy link address\". Avoid highlighting the text manually.",
-                        tip = "Manual text selection often misses the end of long URLs."
-                    ),
-                    TroubleshootingStep(
-                        stepNumber = 2,
-                        title = "Check the link prefix",
-                        description = "A valid magnet link starts with \"magnet:?xt=urn:btih:\" followed by the torrent's unique hash.",
-                        tip = "Example: magnet:?xt=urn:btih:1234567890abcdef..."
-                    ),
-                    TroubleshootingStep(
-                        stepNumber = 3,
-                        title = "Open a .torrent file instead",
-                        description = "If the website offers a .torrent file, download it and open it in NuTorrent instead."
-                    )
-                ),
-                technicalDetails = "Pasted Input: $magnetInputText\nError: ${magnetParseError ?: "Unknown parsing error"}"
-            ),
-            onDismiss = { showMagnetTroubleshoot = false }
         )
     }
 }

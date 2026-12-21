@@ -26,8 +26,13 @@ class PeerConnectionManager(
     val isPrivate: Boolean = false,
     val localMetadataSize: Int? = null
 ) {
+    companion object {
+        const val MAX_KNOWN_PEERS = 2000
+    }
+
     private val mutex = Mutex()
-    private val knownPeers = CopyOnWriteArrayList<PeerEndpoint>()
+    private val knownPeersSet = ConcurrentHashMap.newKeySet<PeerEndpoint>()
+    private val knownPeersOrder = java.util.concurrent.ConcurrentLinkedQueue<PeerEndpoint>()
     private val activeConnections = ConcurrentHashMap<PeerEndpoint, PeerConnection>()
     private val pendingConnections = ConcurrentHashMap<PeerEndpoint, PeerConnection>()
     private val failedPeers = ConcurrentHashMap<PeerEndpoint, Long>()
@@ -37,16 +42,27 @@ class PeerConnectionManager(
         get() = activeConnections.size
 
     val totalKnownCount: Int
-        get() = knownPeers.size
+        get() = knownPeersSet.size
 
     val connectedSeedsCount: Int
         get() = activeConnections.values.count { totalPieces > 0 && it.peerBitfield.countPieces() >= totalPieces }
 
+    private fun recordKnownPeer(ep: PeerEndpoint): Boolean {
+        if (!knownPeersSet.add(ep)) return false
+        knownPeersOrder.add(ep)
+        while (knownPeersSet.size > MAX_KNOWN_PEERS) {
+            val evicted = knownPeersOrder.poll() ?: break
+            if (!activeConnections.containsKey(evicted) && !pendingConnections.containsKey(evicted)) {
+                knownPeersSet.remove(evicted)
+            }
+        }
+        return true
+    }
+
     fun addPeers(endpoints: List<PeerEndpoint>) {
         var addedAny = false
         for (ep in endpoints) {
-            if (!knownPeers.contains(ep)) {
-                knownPeers.add(ep)
+            if (recordKnownPeer(ep)) {
                 addedAny = true
             }
         }
@@ -58,21 +74,24 @@ class PeerConnectionManager(
     fun reconnectIfNeeded() {
         scope.launch(Dispatchers.IO) {
             mutex.withLock {
-                // Sweep stale connections (> 120s inactivity)
+                val now = System.currentTimeMillis()
+                // Sweep stale connections (> 120s inactivity) with proper backoff
                 val staleList = activeConnections.values.filter { it.isStale() }
                 for (stale in staleList) {
                     stale.close()
                     activeConnections.remove(stale.endpoint)
-                    failedPeers[stale.endpoint] = System.currentTimeMillis()
+                    val count = (failureCounts[stale.endpoint] ?: 0) + 1
+                    failureCounts[stale.endpoint] = count
+                    val backoffMs = minOf(180_000L, 15_000L * (1L shl minOf(count - 1, 3)))
+                    failedPeers[stale.endpoint] = now + backoffMs
                 }
 
                 val needed = maxConnections - (activeConnections.size + pendingConnections.size)
                 if (needed <= 0) return@withLock
 
-                val now = System.currentTimeMillis()
                 failedPeers.entries.removeIf { it.value <= now }
 
-                val candidates = knownPeers.filter { ep ->
+                val candidates = knownPeersSet.filter { ep ->
                     !activeConnections.containsKey(ep) &&
                     !pendingConnections.containsKey(ep) &&
                     !failedPeers.containsKey(ep)
@@ -184,9 +203,7 @@ class PeerConnectionManager(
             return false
         }
 
-        if (!knownPeers.contains(endpoint)) {
-            knownPeers.add(endpoint)
-        }
+        recordKnownPeer(endpoint)
 
         val conn = PeerConnection(
             endpoint = endpoint,

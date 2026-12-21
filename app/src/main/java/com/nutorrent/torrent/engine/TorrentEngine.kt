@@ -26,7 +26,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
 class TorrentEngine(
-    val defaultMaxPeerConnections: Int = 80,
+    var defaultMaxPeerConnections: Int = 80,
     private val trackerClient: TrackerClient? = null,
     val governor: ResourceGovernor = ResourceGovernor(),
     val bandwidthManager: com.nutorrent.torrent.network.BandwidthManager = com.nutorrent.torrent.network.BandwidthManager(),
@@ -257,6 +257,22 @@ class TorrentEngine(
             queueOrder.remove(torrentId)
             syncState()
             processQueue()
+        }
+    }
+
+    suspend fun removeSessionAndJoin(torrentId: TorrentId) {
+        val session = sessions.remove(torrentId) ?: return
+        incomingPeerServer.unregisterSession(session.metadata.torrentId.bytes)
+        queueOrder.remove(torrentId)
+        syncState()
+        session.stopAndJoin()
+        processQueue()
+    }
+
+    fun updateDefaultMaxPeerConnections(limit: Int) {
+        defaultMaxPeerConnections = limit
+        for (session in sessions.values) {
+            session.updateMaxPeerConnections(limit)
         }
     }
 

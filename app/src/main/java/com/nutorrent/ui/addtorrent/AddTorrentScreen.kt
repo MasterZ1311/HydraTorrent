@@ -237,11 +237,20 @@ fun AddTorrentScreen(
         }
     }
 
-    val assessment = remember(metadata, selectedFileIndices, destinationPath) {
-        metadata?.let { meta ->
-            StorageCalculator.assessStorage(context, destinationPath, meta, selectedFileIndices)
-        }
+    val assessmentState by androidx.compose.runtime.produceState<com.nutorrent.data.storage.StorageAssessment?>(
+        initialValue = null,
+        key1 = metadata,
+        key2 = selectedFileIndices,
+        key3 = destinationPath
+    ) {
+        val meta = metadata
+        value = if (meta != null) {
+            withContext(Dispatchers.IO) {
+                StorageCalculator.assessStorage(context, destinationPath, meta, selectedFileIndices)
+            }
+        } else null
     }
+    val assessment = assessmentState
 
     if (showLowStorageDialog && assessment != null) {
         AlertDialog(
@@ -406,7 +415,10 @@ fun AddTorrentScreen(
         ) { padding ->
             PermissionDeniedScreen(
                 title = "Cannot Open File Directly",
-                description = "Android Scoped Storage blocks direct read access to ${activeFileUri.lastPathSegment ?: "this file"}. Select the .torrent file with the system picker or grant storage access in Settings.",
+                description = "Android Scoped Storage blocks direct read access to ${activeFileUri.lastPathSegment ?: "this file"}. Choose it using the system picker or paste a magnet link instead.",
+                retryLabel = "Choose Another File",
+                secondaryLabel = "Paste Magnet Link Instead",
+                onSecondaryClick = { showPasteMagnetDialog = true },
                 onRetry = {
                     chooseAnotherFileLauncher.launch(arrayOf("*/*", "application/x-bittorrent"))
                 },
@@ -806,14 +818,21 @@ fun AddTorrentScreen(
     }
 }
 
+private const val MAX_TORRENT_FILE_BYTES = 16 * 1024 * 1024 // 16 MiB cap prevents OOM on non-torrent files
+
 private fun readUriBytes(context: Context, uri: Uri): ByteArray {
     val inputStream: InputStream = context.contentResolver.openInputStream(uri)
         ?: throw IllegalStateException("Could not open input stream from URI: $uri")
     val buffer = ByteArray(65536) // 64 KiB buffer for fast I/O
     val out = ByteArrayOutputStream()
+    var total = 0
     inputStream.use { s ->
         var read: Int
         while (s.read(buffer).also { read = it } != -1) {
+            total += read
+            if (total > MAX_TORRENT_FILE_BYTES) {
+                throw IllegalArgumentException("File exceeds maximum supported .torrent size (16 MB)")
+            }
             out.write(buffer, 0, read)
         }
     }

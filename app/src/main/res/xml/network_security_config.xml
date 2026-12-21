@@ -1,11 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- Base configuration for decentralized peer-to-peer and tracker connectivity -->
+    <!-- Cleartext HTTP permitted strictly for decentralized BitTorrent HTTP trackers (BEP 3/12).
+         Only trust system certificate authorities in release builds. -->
     <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
             <certificates src="system" />
-            <certificates src="user" />
         </trust-anchors>
     </base-config>
 </network-security-config>
-

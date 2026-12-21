@@ -6,6 +6,7 @@ import java.io.InputStream
 import java.io.OutputStream
 
 object PeerWireCodec {
+    private const val MAX_PIECE_BLOCK_LENGTH = 256 * 1024 // 256 KiB safety cap (standard block is 16 KiB)
 
     fun writeHandshake(output: OutputStream, handshake: PeerHandshake) {
         output.write(handshake.toByteArray())
@@ -48,6 +49,10 @@ object PeerWireCodec {
             val pieceIndex = readInt(input)
             val beginOffset = readInt(input)
             val blockLength = length - 9
+            // Cap block size independently of bitfield maxMessageLength to prevent OOM on >1M-piece torrents
+            if (blockLength > MAX_PIECE_BLOCK_LENGTH) {
+                throw AppError.InvalidTorrent("Peer sent oversized piece block: $blockLength (max: $MAX_PIECE_BLOCK_LENGTH)")
+            }
             val block = ByteArray(blockLength)
             readFully(input, block)
             return PeerMessage.Piece(pieceIndex, beginOffset, block)

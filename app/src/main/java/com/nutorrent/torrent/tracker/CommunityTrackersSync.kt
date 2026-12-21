@@ -146,6 +146,9 @@ object CommunityTrackersSync {
         return cachedTrackers.isEmpty() || (now - last > intervalMs)
     }
 
+    @Volatile
+    var userAgent: String = "NuTorrent/1.0.4"
+
     /**
      * Fetches tracker list from a remote HTTP/HTTPS source with strict size and timeout bounds.
      * Enforces bounded streaming read and bounded redirect loops.
@@ -164,7 +167,7 @@ object CommunityTrackersSync {
                     connectTimeout = timeoutMs
                     readTimeout = timeoutMs
                     requestMethod = "GET"
-                    setRequestProperty("User-Agent", "NuTorrent/1.0.0 (compatible; Motrix/1.8)")
+                    setRequestProperty("User-Agent", userAgent)
                     instanceFollowRedirects = false // Controlled redirect hops
                 }
 

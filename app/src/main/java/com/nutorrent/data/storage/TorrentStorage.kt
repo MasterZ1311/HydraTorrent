@@ -209,7 +209,10 @@ open class FileTorrentStorage(
     var onDestinationChanged: ((String) -> Unit)? = null
 ) : TorrentStorage {
 
+    private val fileLock = Any()
     private val openFiles = mutableMapOf<Int, RandomAccessFile>()
+    @Volatile
+    private var isClosed: Boolean = false
     private val boundaryStore by lazy {
         val partsRoot = context?.filesDir?.let { File(it, ".nutorrent_parts") } ?: File(baseDir, ".nutorrent_parts")
         BoundaryPartStore(File(partsRoot, metadata.torrentId.hex))
@@ -251,6 +254,9 @@ open class FileTorrentStorage(
     }
 
     override suspend fun prepare() = withContext(Dispatchers.IO) {
+        synchronized(fileLock) {
+            isClosed = false
+        }
         fun tryEnsureWritableDirectory(dir: File): Boolean {
             return try {
                 if (!dir.exists()) {
@@ -383,14 +389,19 @@ open class FileTorrentStorage(
     }
 
     private fun getOrOpenFile(fileIndex: Int): RandomAccessFile {
-        return openFiles.getOrPut(fileIndex) {
-            val fileMeta = metadata.files[fileIndex]
-            val targetFile = resolveAndValidateFile(fileMeta.relativePath)
-            targetFile.parentFile?.mkdirs()
-            try {
-                RandomAccessFile(targetFile, "rw")
-            } catch (e: IOException) {
-                throw AppError.InaccessibleFile(targetFile.absolutePath, e.message ?: "Cannot open file", e)
+        synchronized(fileLock) {
+            if (isClosed) {
+                throw java.nio.channels.ClosedChannelException()
+            }
+            return openFiles.getOrPut(fileIndex) {
+                val fileMeta = metadata.files[fileIndex]
+                val targetFile = resolveAndValidateFile(fileMeta.relativePath)
+                targetFile.parentFile?.mkdirs()
+                try {
+                    RandomAccessFile(targetFile, "rw")
+                } catch (e: IOException) {
+                    throw AppError.InaccessibleFile(targetFile.absolutePath, e.message ?: "Cannot open file", e)
+                }
             }
         }
     }
@@ -400,12 +411,12 @@ open class FileTorrentStorage(
         const val SPACE_CHECK_INTERVAL_BYTES = 1024 * 1024L // Check every 1 MB
     }
 
-    private var bytesWrittenSinceLastSpaceCheck = 0L
+    private val bytesWrittenSinceLastSpaceCheck = java.util.concurrent.atomic.AtomicLong(0L)
 
     override suspend fun writePiece(globalOffset: Long, data: ByteArray) = withContext(Dispatchers.IO) {
-        bytesWrittenSinceLastSpaceCheck += data.size
-        if (bytesWrittenSinceLastSpaceCheck >= SPACE_CHECK_INTERVAL_BYTES) {
-            bytesWrittenSinceLastSpaceCheck = 0L
+        if (isClosed) return@withContext
+        if (bytesWrittenSinceLastSpaceCheck.addAndGet(data.size.toLong()) >= SPACE_CHECK_INTERVAL_BYTES) {
+            bytesWrittenSinceLastSpaceCheck.set(0L)
             val usable = getAvailableSpace()
             if (usable != null && usable < MIN_FREE_SPACE_BYTES) {
                 throw AppError.InsufficientStorage(
@@ -419,17 +430,24 @@ open class FileTorrentStorage(
         val rangeEnd = globalOffset + data.size
 
         for (fileMeta in metadata.files) {
+            if (isClosed) return@withContext
             val slice = fileMeta.intersection(globalOffset, rangeEnd) ?: continue
             if (!isFileSelected(fileMeta.index)) {
                 boundaryStore.writeSlice(fileMeta.index, slice.fileOffset, data, slice.bufferOffset, slice.byteCount)
                 continue
             }
-            val raf = getOrOpenFile(fileMeta.index)
+            val raf = try {
+                getOrOpenFile(fileMeta.index)
+            } catch (_: java.nio.channels.ClosedChannelException) {
+                return@withContext
+            }
             synchronized(raf) {
+                if (isClosed) return@withContext
                 try {
                     raf.seek(slice.fileOffset)
                     raf.write(data, slice.bufferOffset, slice.byteCount)
                 } catch (e: IOException) {
+                    if (isClosed) return@withContext
                     throw AppError.fromThrowable(e, getAvailableSpace(), metadata.totalLength)
                 }
             }
@@ -437,10 +455,12 @@ open class FileTorrentStorage(
     }
 
     override suspend fun readBytes(globalOffset: Long, length: Int): ByteArray = withContext(Dispatchers.IO) {
+        if (isClosed) throw java.nio.channels.ClosedChannelException()
         val rangeEnd = globalOffset + length
         val buffer = ByteArray(length)
 
         for (fileMeta in metadata.files) {
+            if (isClosed) throw java.nio.channels.ClosedChannelException()
             val slice = fileMeta.intersection(globalOffset, rangeEnd) ?: continue
             if (!isFileSelected(fileMeta.index)) {
                 if (boundaryStore.readSlice(fileMeta.index, slice.fileOffset, buffer, slice.bufferOffset, slice.byteCount)) {
@@ -449,10 +469,12 @@ open class FileTorrentStorage(
             }
             val raf = getOrOpenFile(fileMeta.index)
             synchronized(raf) {
+                if (isClosed) throw java.nio.channels.ClosedChannelException()
                 try {
                     raf.seek(slice.fileOffset)
                     raf.readFully(buffer, slice.bufferOffset, slice.byteCount)
                 } catch (e: IOException) {
+                    if (isClosed) throw java.nio.channels.ClosedChannelException()
                     throw AppError.FileReadFailed(fileMeta.relativePath, e.message ?: "Failed reading file", e)
                 }
             }
@@ -554,15 +576,20 @@ open class FileTorrentStorage(
     }
 
     override fun close() {
-        boundaryStore.close()
-        for (raf in openFiles.values) {
-            try {
-                raf.close()
-            } catch (e: Exception) {
-                Lg.w(LogCategory.STORAGE, "Error closing file", e)
+        synchronized(fileLock) {
+            isClosed = true
+            boundaryStore.close()
+            for (raf in openFiles.values) {
+                try {
+                    synchronized(raf) {
+                        raf.close()
+                    }
+                } catch (e: Exception) {
+                    Lg.w(LogCategory.STORAGE, "Error closing file", e)
+                }
             }
+            openFiles.clear()
         }
-        openFiles.clear()
     }
 }
 
@@ -596,9 +623,12 @@ class DocumentFileTorrentStorage(
     override var selectedFileIndices: Set<Int>? = null
 ) : TorrentStorage {
 
+    private val docLock = Any()
     private val fileUriMap = mutableMapOf<Int, Uri>()
     private val openPfds = mutableMapOf<Int, ParcelFileDescriptor>()
     private val openChannels = mutableMapOf<Int, CachedPfdChannel>()
+    @Volatile
+    private var isClosed: Boolean = false
     private val boundaryStore by lazy {
         BoundaryPartStore(File(File(context.filesDir, ".nutorrent_parts"), metadata.torrentId.hex))
     }
@@ -607,28 +637,34 @@ class DocumentFileTorrentStorage(
         selectedFileIndices?.contains(fileIndex) ?: true
 
     private fun resolveUriOrCreate(fileIndex: Int): Uri {
-        fileUriMap[fileIndex]?.let { return it }
-        val fileMeta = metadata.files.getOrNull(fileIndex)
-            ?: throw AppError.InaccessibleFile("file #$fileIndex", "Invalid file index")
-        val rootDoc = DocumentFile.fromTreeUri(context, treeUri)
-            ?: throw AppError.StorageProviderUnavailable(treeUri.toString())
-        val doc = getOrCreateDocumentFile(rootDoc, fileMeta.relativePath)
-        fileUriMap[fileIndex] = doc.uri
-        return doc.uri
+        synchronized(docLock) {
+            if (isClosed) throw java.nio.channels.ClosedChannelException()
+            fileUriMap[fileIndex]?.let { return it }
+            val fileMeta = metadata.files.getOrNull(fileIndex)
+                ?: throw AppError.InaccessibleFile("file #$fileIndex", "Invalid file index")
+            val rootDoc = DocumentFile.fromTreeUri(context, treeUri)
+                ?: throw AppError.StorageProviderUnavailable(treeUri.toString())
+            val doc = getOrCreateDocumentFile(rootDoc, fileMeta.relativePath)
+            fileUriMap[fileIndex] = doc.uri
+            return doc.uri
+        }
     }
 
     private fun getOrOpenChannel(fileIndex: Int): CachedPfdChannel {
-        return openChannels.getOrPut(fileIndex) {
-            val uri = fileUriMap[fileIndex] ?: resolveUriOrCreate(fileIndex)
-            val pfd = openPfds.getOrPut(fileIndex) {
-                try {
-                    context.contentResolver.openFileDescriptor(uri, "rw")
-                        ?: throw AppError.InaccessibleFile("file #$fileIndex", "ContentResolver returned null descriptor")
-                } catch (e: Exception) {
-                    throw AppError.InaccessibleFile("file #$fileIndex", e.message ?: "Failed opening file descriptor", e)
+        synchronized(docLock) {
+            if (isClosed) throw java.nio.channels.ClosedChannelException()
+            return openChannels.getOrPut(fileIndex) {
+                val uri = fileUriMap[fileIndex] ?: resolveUriOrCreate(fileIndex)
+                val pfd = openPfds.getOrPut(fileIndex) {
+                    try {
+                        context.contentResolver.openFileDescriptor(uri, "rw")
+                            ?: throw AppError.InaccessibleFile("file #$fileIndex", "ContentResolver returned null descriptor")
+                    } catch (e: Exception) {
+                        throw AppError.InaccessibleFile("file #$fileIndex", e.message ?: "Failed opening file descriptor", e)
+                    }
                 }
+                CachedPfdChannel(pfd)
             }
-            CachedPfdChannel(pfd)
         }
     }
 
@@ -661,6 +697,9 @@ class DocumentFileTorrentStorage(
     }
 
     override suspend fun prepare() = withContext(Dispatchers.IO) {
+        synchronized(docLock) {
+            isClosed = false
+        }
         val rootDoc = try {
             DocumentFile.fromTreeUri(context, treeUri)
         } catch (e: Exception) {
@@ -709,24 +748,27 @@ class DocumentFileTorrentStorage(
     }
 
     private fun getOrOpenPfd(fileIndex: Int): ParcelFileDescriptor {
-        return openPfds.getOrPut(fileIndex) {
-            val uri = fileUriMap[fileIndex]
-                ?: throw AppError.InaccessibleFile("file #$fileIndex", "File URI not resolved")
-            try {
-                context.contentResolver.openFileDescriptor(uri, "rw")
-                    ?: throw AppError.InaccessibleFile("file #$fileIndex", "ContentResolver returned null descriptor")
-            } catch (e: Exception) {
-                throw AppError.InaccessibleFile("file #$fileIndex", e.message ?: "Failed opening file descriptor", e)
+        synchronized(docLock) {
+            if (isClosed) throw java.nio.channels.ClosedChannelException()
+            return openPfds.getOrPut(fileIndex) {
+                val uri = fileUriMap[fileIndex]
+                    ?: throw AppError.InaccessibleFile("file #$fileIndex", "File URI not resolved")
+                try {
+                    context.contentResolver.openFileDescriptor(uri, "rw")
+                        ?: throw AppError.InaccessibleFile("file #$fileIndex", "ContentResolver returned null descriptor")
+                } catch (e: Exception) {
+                    throw AppError.InaccessibleFile("file #$fileIndex", e.message ?: "Failed opening file descriptor", e)
+                }
             }
         }
     }
 
-    private var bytesWrittenSinceLastSpaceCheck = 0L
+    private val bytesWrittenSinceLastSpaceCheck = java.util.concurrent.atomic.AtomicLong(0L)
 
     override suspend fun writePiece(globalOffset: Long, data: ByteArray) = withContext(Dispatchers.IO) {
-        bytesWrittenSinceLastSpaceCheck += data.size
-        if (bytesWrittenSinceLastSpaceCheck >= FileTorrentStorage.SPACE_CHECK_INTERVAL_BYTES) {
-            bytesWrittenSinceLastSpaceCheck = 0L
+        if (isClosed) return@withContext
+        if (bytesWrittenSinceLastSpaceCheck.addAndGet(data.size.toLong()) >= FileTorrentStorage.SPACE_CHECK_INTERVAL_BYTES) {
+            bytesWrittenSinceLastSpaceCheck.set(0L)
             val usable = getAvailableSpace()
             if (usable != null && usable < FileTorrentStorage.MIN_FREE_SPACE_BYTES) {
                 throw AppError.InsufficientStorage(
@@ -740,13 +782,20 @@ class DocumentFileTorrentStorage(
         val rangeEnd = globalOffset + data.size
 
         for (fileMeta in metadata.files) {
+            if (isClosed) return@withContext
             val slice = fileMeta.intersection(globalOffset, rangeEnd) ?: continue
-            if (!isFileSelected(fileMeta.index) && !fileUriMap.containsKey(fileMeta.index)) {
+            val hasUri = synchronized(docLock) { fileUriMap.containsKey(fileMeta.index) }
+            if (!isFileSelected(fileMeta.index) && !hasUri) {
                 boundaryStore.writeSlice(fileMeta.index, slice.fileOffset, data, slice.bufferOffset, slice.byteCount)
                 continue
             }
-            val channelHandle = getOrOpenChannel(fileMeta.index)
+            val channelHandle = try {
+                getOrOpenChannel(fileMeta.index)
+            } catch (_: java.nio.channels.ClosedChannelException) {
+                return@withContext
+            }
             synchronized(channelHandle) {
+                if (isClosed) return@withContext
                 try {
                     channelHandle.writeChannel.position(slice.fileOffset)
                     val buffer = ByteBuffer.wrap(data, slice.bufferOffset, slice.byteCount)
@@ -754,6 +803,7 @@ class DocumentFileTorrentStorage(
                         channelHandle.writeChannel.write(buffer)
                     }
                 } catch (e: IOException) {
+                    if (isClosed) return@withContext
                     throw AppError.fromThrowable(e, getAvailableSpace(), metadata.totalLength)
                 }
             }
@@ -761,18 +811,22 @@ class DocumentFileTorrentStorage(
     }
 
     override suspend fun readBytes(globalOffset: Long, length: Int): ByteArray = withContext(Dispatchers.IO) {
+        if (isClosed) throw java.nio.channels.ClosedChannelException()
         val rangeEnd = globalOffset + length
         val buffer = ByteArray(length)
 
         for (fileMeta in metadata.files) {
+            if (isClosed) throw java.nio.channels.ClosedChannelException()
             val slice = fileMeta.intersection(globalOffset, rangeEnd) ?: continue
-            if (!isFileSelected(fileMeta.index) && !fileUriMap.containsKey(fileMeta.index)) {
+            val hasUri = synchronized(docLock) { fileUriMap.containsKey(fileMeta.index) }
+            if (!isFileSelected(fileMeta.index) && !hasUri) {
                 if (boundaryStore.readSlice(fileMeta.index, slice.fileOffset, buffer, slice.bufferOffset, slice.byteCount)) {
                     continue
                 }
             }
             val channelHandle = getOrOpenChannel(fileMeta.index)
             synchronized(channelHandle) {
+                if (isClosed) throw java.nio.channels.ClosedChannelException()
                 try {
                     channelHandle.readChannel.position(slice.fileOffset)
                     val byteBuf = ByteBuffer.wrap(buffer, slice.bufferOffset, slice.byteCount)
@@ -781,6 +835,7 @@ class DocumentFileTorrentStorage(
                         if (read == -1) break
                     }
                 } catch (e: Exception) {
+                    if (isClosed) throw java.nio.channels.ClosedChannelException()
                     throw AppError.FileReadFailed(fileMeta.relativePath, e.message ?: "Failed reading document", e)
                 }
             }
@@ -911,13 +966,18 @@ class DocumentFileTorrentStorage(
     }
 
     override fun close() {
-        boundaryStore.close()
-        for (handle in openChannels.values) {
-            handle.close()
+        synchronized(docLock) {
+            isClosed = true
+            boundaryStore.close()
+            for (handle in openChannels.values) {
+                synchronized(handle) {
+                    handle.close()
+                }
+            }
+            openChannels.clear()
+            openPfds.clear()
+            fileUriMap.clear()
         }
-        openChannels.clear()
-        openPfds.clear()
-        fileUriMap.clear()
     }
 }
 

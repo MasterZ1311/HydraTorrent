@@ -11,8 +11,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -94,12 +96,17 @@ fun DestructiveActionDialog(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                        .toggleable(
+                            value = deleteFilesChecked,
+                            role = Role.Checkbox,
+                            onValueChange = { deleteFilesChecked = it }
+                        )
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Checkbox(
                         checked = deleteFilesChecked,
-                        onCheckedChange = { deleteFilesChecked = it }
+                        onCheckedChange = null
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Column {

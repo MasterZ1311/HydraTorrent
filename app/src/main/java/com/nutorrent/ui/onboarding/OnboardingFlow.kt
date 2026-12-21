@@ -58,26 +58,26 @@ private data class OnboardingStep(
 @Composable
 fun OnboardingFlow(
     onComplete: () -> Unit,
-    onRequestStoragePermission: () -> Unit = {},
+    onChooseDownloadFolder: () -> Unit = {},
     onRequestNotificationPermission: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val steps = listOf(
         OnboardingStep(
-            title = "Dedicated Storage Access",
-            description = "NuTorrent saves pieces directly into your chosen download directory without unnecessary temp files.",
+            title = "Flexible Download Storage",
+            description = "By default, NuTorrent saves into private app storage (removed on uninstall). You can optionally pick a public folder like Downloads anytime.",
             icon = Icons.Default.FolderSpecial,
             accentColor = NuPrimary
         ),
         OnboardingStep(
             title = "Background Transfer Alerts",
-            description = "Stay informed when high-speed torrents finish downloading or require attention while running as a foreground service.",
+            description = "Stay informed with a silent pinned progress notification while transfers run reliably in the background.",
             icon = Icons.Default.NotificationsActive,
             accentColor = Color(0xFFFFB74D) // Amber
         ),
         OnboardingStep(
-            title = "Decentralized & Ready",
-            description = "Connect directly with swarm peers via DHT and BitTorrent protocol. No central servers, tracking, or accounts.",
+            title = "Decentralized & Private",
+            description = "Connect directly with swarm peers via BitTorrent and DHT. Zero ads, zero analytics, and zero accounts.",
             icon = Icons.Default.RocketLaunch,
             accentColor = NuSuccess
         )
@@ -197,10 +197,18 @@ fun OnboardingFlow(
         Spacer(modifier = Modifier.height(16.dp))
 
         // CTA Buttons
+        if (pagerState.currentPage == 0) {
+            TextButton(
+                onClick = onChooseDownloadFolder,
+                modifier = Modifier.padding(bottom = 4.dp)
+            ) {
+                Text("Choose Custom Folder (Optional)", fontSize = 13.sp)
+            }
+        }
+
         Button(
             onClick = {
                 if (pagerState.currentPage < steps.size - 1) {
-                    if (pagerState.currentPage == 0) onRequestStoragePermission()
                     if (pagerState.currentPage == 1) onRequestNotificationPermission()
                     scope.launch {
                         pagerState.animateScrollToPage(pagerState.currentPage + 1)
@@ -216,7 +224,7 @@ fun OnboardingFlow(
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
         ) {
             Text(
-                text = if (pagerState.currentPage == steps.size - 1) "Get Started 🚀" else "Continue",
+                text = if (pagerState.currentPage == steps.size - 1) "Get Started" else "Continue",
                 fontWeight = FontWeight.Bold,
                 fontSize = 15.sp
             )

@@ -60,6 +60,10 @@ import com.nutorrent.ui.theme.NuPrimary
 fun PermissionDeniedScreen(
     title: String = "Storage Permission Needed",
     description: String = "NuTorrent requires storage access to write downloaded pieces, verify file integrity, and save your torrent files.",
+    retryLabel: String = "Check Again",
+    secondaryLabel: String? = null,
+    onSecondaryClick: (() -> Unit)? = null,
+    showLegacyStorageSteps: Boolean = android.os.Build.VERSION.SDK_INT <= android.os.Build.VERSION_CODES.S_V2,
     onRetry: () -> Unit = {},
     onDismiss: (() -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -179,7 +183,7 @@ fun PermissionDeniedScreen(
 
         Spacer(modifier = Modifier.height(28.dp))
 
-        // Step-by-step guidance card
+        // Step-by-step guidance card tailored to the Android OS version
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -197,11 +201,15 @@ fun PermissionDeniedScreen(
                         .background(NuPrimary.copy(alpha = 0.2f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("1", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = NuPrimary)
+                    Text("1", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 }
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = "Tap 'Open App Settings' below",
+                    text = if (showLegacyStorageSteps) {
+                        "Tap '$retryLabel' to pick the file via system picker"
+                    } else {
+                        "On Android 13+, direct file:// paths cannot be read"
+                    },
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface
@@ -216,11 +224,15 @@ fun PermissionDeniedScreen(
                         .background(NuPrimary.copy(alpha = 0.2f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("2", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = NuPrimary)
+                    Text("2", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 }
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = "Select 'Permissions' and allow Storage / Files",
+                    text = if (showLegacyStorageSteps) {
+                        "Or open App Settings → Permissions → Files and media"
+                    } else {
+                        "Tap '$retryLabel' below to select the .torrent file safely"
+                    },
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface
@@ -230,24 +242,29 @@ fun PermissionDeniedScreen(
 
         Spacer(modifier = Modifier.height(28.dp))
 
-        // CTA Buttons
+        // Primary CTA button (matches its actual action)
         Button(
-            onClick = {
-                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                    data = Uri.fromParts("package", context.packageName, null)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(intent)
-            },
+            onClick = onRetry,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp),
             shape = RoundedCornerShape(10.dp),
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
         ) {
-            Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("Open App Settings", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(retryLabel, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        }
+
+        if (secondaryLabel != null && onSecondaryClick != null) {
+            Spacer(modifier = Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = onSecondaryClick,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Text(secondaryLabel, fontSize = 13.sp)
+            }
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -256,14 +273,24 @@ fun PermissionDeniedScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            OutlinedButton(
-                onClick = onRetry,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(44.dp),
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Text("Check Again", fontSize = 13.sp)
+            if (showLegacyStorageSteps) {
+                OutlinedButton(
+                    onClick = {
+                        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                            data = Uri.fromParts("package", context.packageName, null)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(intent)
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("App Settings", fontSize = 13.sp, maxLines = 1)
+                }
             }
 
             if (onDismiss != null) {
@@ -274,7 +301,7 @@ fun PermissionDeniedScreen(
                         .height(44.dp),
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Text("Not Now", fontSize = 13.sp)
+                    Text("Not Now", fontSize = 13.sp, maxLines = 1)
                 }
             }
         }

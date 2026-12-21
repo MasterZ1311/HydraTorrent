@@ -45,7 +45,8 @@ data class TransferNotificationState(
     val indeterminate: Boolean,
     val showProgress: Boolean,
     val showPauseAll: Boolean,
-    val showResumeAll: Boolean
+    val showResumeAll: Boolean,
+    val subText: String? = null
 )
 
 object NotificationFormatter {
@@ -158,7 +159,8 @@ object NotificationFormatter {
                         indeterminate = false,
                         showProgress = true,
                         showPauseAll = true,
-                        showResumeAll = hasPaused
+                        showResumeAll = hasPaused,
+                        subText = "$overallPercent% • ↓ ${FormatUtils.formatSpeed(totalDownSpeed)}"
                     )
                 }
             }
@@ -177,7 +179,8 @@ object NotificationFormatter {
             indeterminate = false,
             showProgress = true,
             showPauseAll = true,
-            showResumeAll = hasPaused
+            showResumeAll = hasPaused,
+            subText = "$overallPercent% • ↓ ${FormatUtils.formatSpeed(totalDownSpeed)}"
         )
     }
 }
@@ -203,7 +206,7 @@ class TorrentDownloadService : Service() {
             if (wifiLock == null) {
                 val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
                 val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    WifiManager.WIFI_MODE_FULL_HIGH_PERF
+                    WifiManager.WIFI_MODE_FULL_LOW_LATENCY
                 } else {
                     @Suppress("DEPRECATION")
                     WifiManager.WIFI_MODE_FULL
@@ -519,6 +522,10 @@ class TorrentDownloadService : Service() {
             .addExtras(Bundle().apply {
                 putBoolean("android.requestPromotedOngoing", true)
             })
+
+        if (!state.subText.isNullOrBlank()) {
+            builder.setSubText(state.subText)
+        }
 
         if (state.showProgress) {
             builder.setProgress(100, state.progressPercent, state.indeterminate)

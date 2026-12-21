@@ -55,6 +55,11 @@ class TorrentSession(
 ) {
     @OptIn(ExperimentalCoroutinesApi::class)
     private val trackerDispatcher = Dispatchers.IO.limitedParallelism(8)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val verifyDispatcher = Dispatchers.Default.limitedParallelism(2)
+    private val inFlightIoJobs = ConcurrentHashMap.newKeySet<Job>()
+    private val completionFired = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val isDisposed = java.util.concurrent.atomic.AtomicBoolean(false)
     private val nextAnnounceDueMs = ConcurrentHashMap<String, Long>()
     private val trackerFailures = ConcurrentHashMap<String, Int>()
     private val ourPeerId = PeerIdGenerator.generate()
@@ -241,6 +246,7 @@ class TorrentSession(
         }
 
         override fun onPieceBlock(peer: PeerConnection, pieceIndex: Int, begin: Int, block: ByteArray) {
+            if (isDisposed.get() || !_state.value.isActive) return
             totalRawDownloadedBytes.addAndGet(block.size.toLong())
             if (pieceManager.isEndGame()) {
                 peerManager.broadcastCancel(BlockRequest(pieceIndex, begin, block.size), exceptEndpoint = peer.endpoint)
@@ -248,8 +254,12 @@ class TorrentSession(
             val pendingVerification = pieceManager.onBlockReceivedForAsyncVerify(pieceIndex, begin, block)
 
             if (pendingVerification != null) {
-                // Verify SHA-1 off the synchronized PieceManager lock, then write to storage
-                scope.launch(Dispatchers.Default) {
+                // Verify SHA-1 off the synchronized PieceManager lock with bounded concurrency
+                val job = scope.launch(verifyDispatcher) {
+                    if (isDisposed.get() || !_state.value.isActive) {
+                        pieceManager.onPieceVerificationFailed(pendingVerification.pieceIndex)
+                        return@launch
+                    }
                     val computedHash = try {
                         MessageDigest.getInstance("SHA-1").digest(pendingVerification.pieceData)
                     } catch (e: Throwable) {
@@ -264,9 +274,20 @@ class TorrentSession(
                         }
                         return@launch
                     }
+                    if (isDisposed.get() || !_state.value.isActive) {
+                        pieceManager.onPieceVerificationFailed(pendingVerification.pieceIndex)
+                        return@launch
+                    }
                     kotlinx.coroutines.withContext(Dispatchers.IO) {
+                        if (isDisposed.get() || !_state.value.isActive) {
+                            pieceManager.onPieceVerificationFailed(pendingVerification.pieceIndex)
+                            return@withContext
+                        }
                         try {
                             storage.writePiece(pendingVerification.globalOffset, pendingVerification.pieceData)
+                            if (isDisposed.get() || !_state.value.isActive) {
+                                return@withContext
+                            }
                             pieceManager.onPieceWritten(pendingVerification.pieceIndex, pendingVerification.pieceData.size)
                             Lg.i(LogCategory.STORAGE, "[STORAGE] piece=${pendingVerification.pieceIndex} written")
                             updateProgressSnapshot()
@@ -287,18 +308,26 @@ class TorrentSession(
                                     )
                                 )
                             }
+                        } catch (_: java.nio.channels.ClosedChannelException) {
+                            pieceManager.onPieceWriteFailed(pendingVerification.pieceIndex)
                         } catch (e: AppError) {
                             pieceManager.onPieceWriteFailed(pendingVerification.pieceIndex)
-                            Lg.e(LogCategory.STORAGE, "Storage error writing piece ${pendingVerification.pieceIndex}: ${e.userMessage}", e)
-                            setError(e)
+                            if (!isDisposed.get() && _state.value.isActive) {
+                                Lg.e(LogCategory.STORAGE, "Storage error writing piece ${pendingVerification.pieceIndex}: ${e.userMessage}", e)
+                                setError(e)
+                            }
                         } catch (e: Throwable) {
                             pieceManager.onPieceWriteFailed(pendingVerification.pieceIndex)
-                            Lg.e(LogCategory.STORAGE, "Failed writing piece ${pendingVerification.pieceIndex}", e)
-                            val appError = AppError.fromThrowable(e, storage.getAvailableSpace(), metadata.totalLength)
-                            setError(appError)
+                            if (!isDisposed.get() && _state.value.isActive) {
+                                Lg.e(LogCategory.STORAGE, "Failed writing piece ${pendingVerification.pieceIndex}", e)
+                                val appError = AppError.fromThrowable(e, storage.getAvailableSpace(), metadata.totalLength)
+                                setError(appError)
+                            }
                         }
                     }
                 }
+                inFlightIoJobs.add(job)
+                job.invokeOnCompletion { inFlightIoJobs.remove(job) }
             }
 
             requestWorkForPeer(peer)
@@ -331,9 +360,20 @@ class TorrentSession(
         }
 
         override fun onUploadRequest(peer: PeerConnection, pieceIndex: Int, begin: Int, length: Int) {
-            scope.launch(Dispatchers.IO) {
-                uploadManager.handleBlockRequest(peer, pieceIndex, begin, length)
+            if (isDisposed.get() || !_state.value.isActive) return
+            val job = scope.launch(Dispatchers.IO) {
+                if (isDisposed.get() || !_state.value.isActive) return@launch
+                try {
+                    uploadManager.handleBlockRequest(peer, pieceIndex, begin, length)
+                } catch (_: java.nio.channels.ClosedChannelException) {
+                } catch (e: Throwable) {
+                    if (!isDisposed.get() && _state.value.isActive) {
+                        Lg.d(LogCategory.PEER, "Upload request failed for piece $pieceIndex: ${e.message}")
+                    }
+                }
             }
+            inFlightIoJobs.add(job)
+            job.invokeOnCompletion { inFlightIoJobs.remove(job) }
         }
 
         override fun onDisconnected(peer: PeerConnection, error: Throwable?, cancelledRequests: List<BlockRequest>) {
@@ -403,21 +443,29 @@ class TorrentSession(
 
         val plan: StartPlan? = synchronized(this) {
             if (_state.value.isActive) return
+            isDisposed.set(false)
             _pauseReason.value = PauseReason.NONE
             _lastError.value = null
             activeJob?.cancel()
 
             // Synchronously determine and set the active state so the UI and engine immediately reflect it without delay
-            val cachedResume = FastResumeManager.load(metadata.torrentId.hex)
+            val rawResume = FastResumeManager.load(metadata.torrentId.hex)
+            val cachedResume = rawResume?.takeIf {
+                it.totalPieces == metadata.piecesCount &&
+                    it.totalBytes == metadata.totalLength &&
+                    it.completedPieces in 0..metadata.piecesCount
+            }
             val isFullyCompleted = (cachedResume?.isComplete == true && cachedResume.completedPieces == metadata.piecesCount) ||
                 (pieceManager.isComplete() && pieceManager.completedPiecesCount == metadata.piecesCount) ||
                 _state.value == TorrentState.SEEDING ||
                 _state.value == TorrentState.COMPLETED
 
             val targetState = if (isFullyCompleted) {
+                completionFired.set(true)
                 fastResumeSeeding()
                 TorrentState.SEEDING
             } else if (pieceManager.isComplete() && pieceManager.completedPiecesCount > 0) {
+                completionFired.set(true)
                 TorrentState.SEEDING
             } else if (cachedResume != null && (cachedResume.completedPieces > 0 || pieceManager.completedPiecesCount > 0)) {
                 if (pieceManager.completedPiecesCount == 0 && cachedResume.bitfield.isNotEmpty()) {
@@ -431,6 +479,7 @@ class TorrentSession(
                 if (pieceManager.isComplete()) TorrentState.SEEDING else TorrentState.DISCOVERING_PEERS
             } else {
                 // New torrent or uncached: start directly in DISCOVERING_PEERS without flashing VERIFYING
+                completionFired.set(false)
                 _verificationProgress.value = 1f
                 TorrentState.DISCOVERING_PEERS
             }
@@ -455,48 +504,45 @@ class TorrentSession(
                 ensureActive()
 
                 if (isAlreadyComplete) {
-                    Lg.i(LogCategory.STORAGE, "Instant fast-resuming completed torrent ${metadata.name} without verification!")
-                    FastResumeManager.save(
-                        FastResumeData(
-                            infoHash = metadata.torrentId.hex,
-                            isComplete = true,
-                            completedPieces = metadata.piecesCount,
-                            totalPieces = metadata.piecesCount,
-                            verifiedBytes = metadata.totalLength,
-                            totalBytes = metadata.totalLength,
-                            bitfield = pieceManager.ourBitfield.bytes.clone()
+                    if (storage.areFilesComplete()) {
+                        Lg.i(LogCategory.STORAGE, "Instant fast-resuming completed torrent ${metadata.name} from verified snapshot!")
+                        FastResumeManager.save(
+                            FastResumeData(
+                                infoHash = metadata.torrentId.hex,
+                                isComplete = true,
+                                completedPieces = metadata.piecesCount,
+                                totalPieces = metadata.piecesCount,
+                                verifiedBytes = metadata.totalLength,
+                                totalBytes = metadata.totalLength,
+                                bitfield = pieceManager.ourBitfield.bytes.clone()
+                            )
                         )
-                    )
+                    } else {
+                        Lg.w(LogCategory.STORAGE, "Files missing/truncated for completed torrent ${metadata.name}; re-verifying from disk.")
+                        completionFired.set(false)
+                        pieceManager.resetAllPieces()
+                        FastResumeManager.remove(metadata.torrentId.hex)
+                        _verificationProgress.value = 0f
+                        setState(TorrentState.VERIFYING)
+                        storage.verifyStoredPieces(
+                            onProgress = { _, _, pct -> _verificationProgress.value = pct / 100f },
+                            onPieceResult = { index, isComplete ->
+                                if (isComplete) pieceManager.markPieceCompleteFromStorage(index)
+                                else pieceManager.markPieceIncomplete(index)
+                            }
+                        )
+                        ensureActive()
+                        _verificationProgress.value = 1f
+                        updateProgressSnapshot()
+                    }
                 } else if (cachedResume != null && !cachedResume.isComplete && pieceManager.completedPiecesCount > 0) {
                     Lg.i(LogCategory.STORAGE, "Fast-resuming partial torrent ${metadata.name} from cached bitfield")
                     _verificationProgress.value = 1f
-                } else if (storage.areFilesComplete()) {
-                    Lg.i(LogCategory.STORAGE, "Files are complete on disk for ${metadata.name}. Fast-resuming to seeding!")
-                    pieceManager.markAllPiecesComplete()
-                    _verificationProgress.value = 1f
-                    _progress.value = _progress.value.copy(
-                        verifiedBytes = metadata.totalLength,
-                        completedPieces = metadata.piecesCount,
-                        downloadSpeedBps = 0L,
-                        etaSeconds = null
-                    )
-                    FastResumeManager.save(
-                        FastResumeData(
-                            infoHash = metadata.torrentId.hex,
-                            isComplete = true,
-                            completedPieces = metadata.piecesCount,
-                            totalPieces = metadata.piecesCount,
-                            verifiedBytes = metadata.totalLength,
-                            totalBytes = metadata.totalLength,
-                            bitfield = pieceManager.ourBitfield.bytes.clone()
-                        )
-                    )
-                    setState(TorrentState.SEEDING)
                 } else if (!storage.hasExistingDiskData()) {
                     Lg.i(LogCategory.STORAGE, "New/empty torrent ${metadata.name}: beginning download immediately without disk scan")
                     _verificationProgress.value = 1f
                 } else {
-                    // Only for un-cached pre-existing partial data on disk do we verify
+                    // Never trust file length alone without a matching FastResume snapshot: verify SHA-1!
                     _verificationProgress.value = 0f
                     setState(TorrentState.VERIFYING)
 
@@ -780,11 +826,14 @@ class TorrentSession(
                             status = "Unsupported protocol",
                             lastError = "Unsupported tracker protocol scheme"
                         )
+                        _trackers.value = updatedTrackers.toList()
                     }
                 }
             }
         }
-        _trackers.value = updatedTrackers.toList()
+        synchronized(updatedTrackers) {
+            _trackers.value = updatedTrackers.toList()
+        }
     }
 
     fun reannounce() {
@@ -865,6 +914,7 @@ class TorrentSession(
     }
 
     private suspend fun onDownloadCompleted() {
+        if (!completionFired.compareAndSet(false, true)) return
         val allPiecesComplete = pieceManager.completedPiecesCount == metadata.piecesCount
         setState(TorrentState.SEEDING)
         _lastError.value = null
@@ -892,10 +942,14 @@ class TorrentSession(
     fun pause(reason: PauseReason = PauseReason.USER_MANUAL) {
         val changed = synchronized(this) {
             if (_state.value == TorrentState.PAUSED && _pauseReason.value == reason) return
+            isDisposed.set(true)
             activeJob?.cancel()
             statsJob?.cancel()
             announceJob?.cancel()
             dhtJob?.cancel()
+            for (job in inFlightIoJobs) {
+                job.cancel()
+            }
             peerManager.disconnectAll()
             storage.close()
             _pauseReason.value = reason
@@ -912,10 +966,14 @@ class TorrentSession(
     fun setQueued() {
         val changed = synchronized(this) {
             if (_state.value == TorrentState.QUEUED) return
+            isDisposed.set(true)
             activeJob?.cancel()
             statsJob?.cancel()
             announceJob?.cancel()
             dhtJob?.cancel()
+            for (job in inFlightIoJobs) {
+                job.cancel()
+            }
             peerManager.disconnectAll()
             storage.close()
             _pauseReason.value = PauseReason.QUEUED
@@ -939,10 +997,15 @@ class TorrentSession(
     fun forceRecheck(): Job {
         val wasActive = synchronized(this) {
             val active = _state.value.isActive
+            isDisposed.set(false)
+            completionFired.set(false)
             activeJob?.cancel()
             statsJob?.cancel()
             announceJob?.cancel()
             dhtJob?.cancel()
+            for (job in inFlightIoJobs) {
+                job.cancel()
+            }
             peerManager.disconnectAll()
             FastResumeManager.remove(metadata.torrentId.hex)
             _state.value = TorrentState.VERIFYING
@@ -1015,6 +1078,7 @@ class TorrentSession(
 
     fun stop() {
         val changed = synchronized(this) {
+            isDisposed.set(true)
             if (pieceManager.completedPiecesCount > 0) {
                 FastResumeManager.save(
                     FastResumeData(
@@ -1032,6 +1096,9 @@ class TorrentSession(
             statsJob?.cancel()
             announceJob?.cancel()
             dhtJob?.cancel()
+            for (job in inFlightIoJobs) {
+                job.cancel()
+            }
             peerManager.disconnectAll()
             storage.close()
             _pauseReason.value = PauseReason.NONE
@@ -1042,6 +1109,37 @@ class TorrentSession(
         if (changed) {
             onStateChanged?.invoke(TorrentState.QUEUED)
         }
+    }
+
+    suspend fun stopAndJoin() {
+        val jobsToWait = synchronized(this) {
+            isDisposed.set(true)
+            val list = buildList {
+                activeJob?.let { add(it) }
+                statsJob?.let { add(it) }
+                announceJob?.let { add(it) }
+                dhtJob?.let { add(it) }
+                addAll(inFlightIoJobs)
+            }
+            activeJob?.cancel()
+            statsJob?.cancel()
+            announceJob?.cancel()
+            dhtJob?.cancel()
+            for (job in inFlightIoJobs) {
+                job.cancel()
+            }
+            peerManager.disconnectAll()
+            storage.close()
+            _pauseReason.value = PauseReason.NONE
+            _state.value = TorrentState.QUEUED
+            list
+        }
+        for (job in jobsToWait) {
+            try {
+                job.join()
+            } catch (_: Throwable) {}
+        }
+        storage.close()
     }
 
     fun updateMaxPeerConnections(limit: Int) {

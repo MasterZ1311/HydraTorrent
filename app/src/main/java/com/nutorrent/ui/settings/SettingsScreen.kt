@@ -16,8 +16,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
+import com.nutorrent.BuildConfig
 import com.nutorrent.R
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -124,7 +132,7 @@ fun SettingsScreen(
                     if (isDefault) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Default Internal Storage: Files are saved to the 'NuTorrent' directory on internal storage.",
+                            text = "App-specific storage (Android/data/com.nutorrent/files/NuTorrent). Files are removed on uninstall and hidden in some file managers. Use 'Change Folder' for public Downloads.",
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             lineHeight = 15.sp
@@ -153,7 +161,8 @@ fun SettingsScreen(
                     ) {
                         androidx.compose.material3.Button(
                             onClick = { folderPickerLauncher.launch(null) },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                         ) {
                             Icon(
                                 Icons.Default.Folder,
@@ -161,13 +170,14 @@ fun SettingsScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Change Folder (SAF)", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false)
+                            Text("Change Folder", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false)
                         }
                         androidx.compose.material3.OutlinedButton(
                             onClick = {
                                 com.nutorrent.core.util.FileOpener.openFolder(context, settings.defaultDownloadPath)
                             },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                         ) {
                             Icon(
                                 Icons.Default.Folder,
@@ -191,6 +201,7 @@ fun SettingsScreen(
                         }
                     }
 
+                    var draftMaxDownloads by remember(settings.maxActiveDownloads) { mutableFloatStateOf(settings.maxActiveDownloads.toFloat()) }
                     Spacer(modifier = Modifier.height(16.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -199,23 +210,25 @@ fun SettingsScreen(
                     ) {
                         Text("Active Downloads Limit", fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         Text(
-                            text = "${settings.maxActiveDownloads}",
+                            text = "${draftMaxDownloads.roundToInt()}",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
                     Slider(
-                        value = settings.maxActiveDownloads.toFloat(),
-                        onValueChange = {
+                        value = draftMaxDownloads,
+                        onValueChange = { draftMaxDownloads = it },
+                        onValueChangeFinished = {
                             settingsRepository.updateSettings(
-                                settings.copy(maxActiveDownloads = it.roundToInt())
+                                settings.copy(maxActiveDownloads = draftMaxDownloads.roundToInt())
                             )
                         },
                         valueRange = 1f..10f,
                         steps = 8
                     )
 
+                    var draftMaxSeeds by remember(settings.maxActiveSeeds) { mutableFloatStateOf(settings.maxActiveSeeds.toFloat()) }
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -224,17 +237,18 @@ fun SettingsScreen(
                     ) {
                         Text("Active Seeds Limit", fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         Text(
-                            text = "${settings.maxActiveSeeds}",
+                            text = "${draftMaxSeeds.roundToInt()}",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
                     Slider(
-                        value = settings.maxActiveSeeds.toFloat(),
-                        onValueChange = {
+                        value = draftMaxSeeds,
+                        onValueChange = { draftMaxSeeds = it },
+                        onValueChangeFinished = {
                             settingsRepository.updateSettings(
-                                settings.copy(maxActiveSeeds = it.roundToInt())
+                                settings.copy(maxActiveSeeds = draftMaxSeeds.roundToInt())
                             )
                         },
                         valueRange = 1f..10f,
@@ -258,7 +272,10 @@ fun SettingsScreen(
                         50 * 1024 * 1024L,
                         100 * 1024 * 1024L
                     )
-                    val downIndex = downloadSpeedSteps.indexOfFirst { it >= settings.downloadSpeedLimitBps }.let { if (it < 0) 0 else it }
+                    var draftDownIdx by remember(settings.downloadSpeedLimitBps) {
+                        mutableFloatStateOf(downloadSpeedSteps.indexOfFirst { it >= settings.downloadSpeedLimitBps }.let { if (it < 0) 0 else it }.toFloat())
+                    }
+                    val draftDownBps = downloadSpeedSteps[draftDownIdx.roundToInt().coerceIn(0, downloadSpeedSteps.size - 1)]
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -268,9 +285,9 @@ fun SettingsScreen(
                         Text("Max Download Speed", fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         Text(
                             text = when {
-                                settings.downloadSpeedLimitBps <= 0L -> "Unlimited"
-                                settings.downloadSpeedLimitBps >= 1024 * 1024L -> "${settings.downloadSpeedLimitBps / (1024 * 1024)} MB/s"
-                                else -> "${settings.downloadSpeedLimitBps / 1024} KB/s"
+                                draftDownBps <= 0L -> "Unlimited"
+                                draftDownBps >= 1024 * 1024L -> "${draftDownBps / (1024 * 1024)} MB/s"
+                                else -> "${draftDownBps / 1024} KB/s"
                             },
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
@@ -278,10 +295,10 @@ fun SettingsScreen(
                         )
                     }
                     Slider(
-                        value = downIndex.toFloat(),
-                        onValueChange = {
-                            val chosenSpeed = downloadSpeedSteps[it.roundToInt().coerceIn(0, downloadSpeedSteps.size - 1)]
-                            settingsRepository.updateSettings(settings.copy(downloadSpeedLimitBps = chosenSpeed))
+                        value = draftDownIdx,
+                        onValueChange = { draftDownIdx = it },
+                        onValueChangeFinished = {
+                            settingsRepository.updateSettings(settings.copy(downloadSpeedLimitBps = draftDownBps))
                         },
                         valueRange = 0f..(downloadSpeedSteps.size - 1).toFloat(),
                         steps = downloadSpeedSteps.size - 2
@@ -298,7 +315,10 @@ fun SettingsScreen(
                         10 * 1024 * 1024L,
                         25 * 1024 * 1024L
                     )
-                    val upIndex = uploadSpeedSteps.indexOfFirst { it >= settings.uploadSpeedLimitBps }.let { if (it < 0) 0 else it }
+                    var draftUpIdx by remember(settings.uploadSpeedLimitBps) {
+                        mutableFloatStateOf(uploadSpeedSteps.indexOfFirst { it >= settings.uploadSpeedLimitBps }.let { if (it < 0) 0 else it }.toFloat())
+                    }
+                    val draftUpBps = uploadSpeedSteps[draftUpIdx.roundToInt().coerceIn(0, uploadSpeedSteps.size - 1)]
 
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(
@@ -309,9 +329,9 @@ fun SettingsScreen(
                         Text("Max Upload Speed", fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         Text(
                             text = when {
-                                settings.uploadSpeedLimitBps <= 0L -> "Unlimited"
-                                settings.uploadSpeedLimitBps >= 1024 * 1024L -> "${settings.uploadSpeedLimitBps / (1024 * 1024)} MB/s"
-                                else -> "${settings.uploadSpeedLimitBps / 1024} KB/s"
+                                draftUpBps <= 0L -> "Unlimited"
+                                draftUpBps >= 1024 * 1024L -> "${draftUpBps / (1024 * 1024)} MB/s"
+                                else -> "${draftUpBps / 1024} KB/s"
                             },
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
@@ -319,15 +339,16 @@ fun SettingsScreen(
                         )
                     }
                     Slider(
-                        value = upIndex.toFloat(),
-                        onValueChange = {
-                            val chosenSpeed = uploadSpeedSteps[it.roundToInt().coerceIn(0, uploadSpeedSteps.size - 1)]
-                            settingsRepository.updateSettings(settings.copy(uploadSpeedLimitBps = chosenSpeed))
+                        value = draftUpIdx,
+                        onValueChange = { draftUpIdx = it },
+                        onValueChangeFinished = {
+                            settingsRepository.updateSettings(settings.copy(uploadSpeedLimitBps = draftUpBps))
                         },
                         valueRange = 0f..(uploadSpeedSteps.size - 1).toFloat(),
                         steps = uploadSpeedSteps.size - 2
                     )
 
+                    var draftMaxPeers by remember(settings.maxPeerConnections) { mutableFloatStateOf(settings.maxPeerConnections.toFloat()) }
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -336,17 +357,18 @@ fun SettingsScreen(
                     ) {
                         Text("Maximum Peer Connections", fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         Text(
-                            text = "${settings.maxPeerConnections}",
+                            text = "${draftMaxPeers.roundToInt()}",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
                     Slider(
-                        value = settings.maxPeerConnections.toFloat(),
-                        onValueChange = {
+                        value = draftMaxPeers,
+                        onValueChange = { draftMaxPeers = it },
+                        onValueChangeFinished = {
                             settingsRepository.updateSettings(
-                                settings.copy(maxPeerConnections = it.roundToInt())
+                                settings.copy(maxPeerConnections = draftMaxPeers.roundToInt())
                             )
                         },
                         valueRange = 10f..200f,
@@ -359,7 +381,7 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
                             Text("Local Peer Discovery (BEP 14)", fontSize = 14.sp, fontWeight = FontWeight.Medium)
                             Text(
                                 "Discover high-speed peers on the same local Wi-Fi / LAN",
@@ -387,7 +409,7 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
                             Text("Download Over Wi-Fi Only", fontSize = 14.sp, fontWeight = FontWeight.Medium)
                             Text(
                                 "Pause transfers when cellular data is active",
@@ -410,7 +432,7 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
                             Text("Pause on Battery Saver", fontSize = 14.sp, fontWeight = FontWeight.Medium)
                             Text(
                                 "Automatically pause swarms when Android Power Save mode is enabled",
@@ -433,7 +455,7 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
                             Text("Pause on Low Battery", fontSize = 14.sp, fontWeight = FontWeight.Medium)
                             Text(
                                 "Conserve remaining battery until plugged into power",
@@ -484,7 +506,7 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
                             Text("Download Only While Charging", fontSize = 14.sp, fontWeight = FontWeight.Medium)
                             Text(
                                 "Pause all transfers whenever device is running on battery",
@@ -507,7 +529,7 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
                             Text("Keep Screen Awake", fontSize = 14.sp, fontWeight = FontWeight.Medium)
                             Text(
                                 "Prevent display from sleeping during downloads",
@@ -557,6 +579,9 @@ fun SettingsScreen(
                     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
                 }
 
+                val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
+                val warnTextColor = if (isLight) com.nutorrent.ui.theme.NuWarningDark else com.nutorrent.ui.theme.NuWarning
+                val okTextColor = if (isLight) com.nutorrent.ui.theme.NuSuccessDark else com.nutorrent.ui.theme.NuSuccess
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -576,7 +601,7 @@ fun SettingsScreen(
                                 color = if (areNotificationsEnabled && channelImportance != android.app.NotificationManager.IMPORTANCE_NONE) {
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 } else {
-                                    com.nutorrent.ui.theme.NuWarning
+                                    warnTextColor
                                 }
                             )
                         }
@@ -615,9 +640,9 @@ fun SettingsScreen(
                                 },
                                 fontSize = 12.sp,
                                 color = if (isIgnoringBattery) {
-                                    com.nutorrent.ui.theme.NuSecondary
+                                    okTextColor
                                 } else {
-                                    com.nutorrent.ui.theme.NuWarning
+                                    warnTextColor
                                 }
                             )
                         }
@@ -648,7 +673,7 @@ fun SettingsScreen(
 
             // Interface Mode section
             SettingsSection(title = "INTERFACE MODE") {
-                Column(modifier = Modifier.padding(12.dp)) {
+                Column(modifier = Modifier.padding(12.dp).selectableGroup()) {
                     val modes = listOf(
                         "SIMPLE" to ("Simple (Standard)" to "Minimal view with Overview and Files. Hides raw swarm internals, piece maps, and queue reordering."),
                         "ADVANCED" to ("Advanced (Power User)" to "Full view with live connected peers, tracker logs, piece bitmap visualizer, and manual queue reordering.")
@@ -659,17 +684,19 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable {
-                                    settingsRepository.updateSettings(settings.copy(uiMode = mode))
-                                }
+                                .selectable(
+                                    selected = settings.uiMode == mode,
+                                    role = Role.RadioButton,
+                                    onClick = {
+                                        settingsRepository.updateSettings(settings.copy(uiMode = mode))
+                                    }
+                                )
                                 .padding(8.dp),
                             verticalAlignment = Alignment.Top
                         ) {
                             RadioButton(
                                 selected = settings.uiMode == mode,
-                                onClick = {
-                                    settingsRepository.updateSettings(settings.copy(uiMode = mode))
-                                }
+                                onClick = null
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Column {
@@ -684,24 +711,26 @@ fun SettingsScreen(
 
             // Appearance section
             SettingsSection(title = "APPEARANCE") {
-                Column(modifier = Modifier.padding(8.dp)) {
+                Column(modifier = Modifier.padding(8.dp).selectableGroup()) {
                     val themes = listOf("SYSTEM" to "System Default", "DARK" to "Dark Mode", "LIGHT" to "Light Mode")
                     themes.forEach { (mode, label) ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable {
-                                    settingsRepository.updateSettings(settings.copy(themeMode = mode))
-                                }
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                                .selectable(
+                                    selected = settings.themeMode == mode,
+                                    role = Role.RadioButton,
+                                    onClick = {
+                                        settingsRepository.updateSettings(settings.copy(themeMode = mode))
+                                    }
+                                )
+                                .padding(horizontal = 8.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             RadioButton(
                                 selected = settings.themeMode == mode,
-                                onClick = {
-                                    settingsRepository.updateSettings(settings.copy(themeMode = mode))
-                                }
+                                onClick = null
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(label, fontSize = 14.sp)
@@ -798,12 +827,13 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text("Lifetime Uploaded", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val isLightPerf = MaterialTheme.colorScheme.background.luminance() > 0.5f
                         Text(
                             text = com.nutorrent.core.util.FormatUtils.formatBytes(settings.lifetimeUploadedBytes),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,
-                            color = com.nutorrent.ui.theme.NuSuccess
+                            color = if (isLightPerf) com.nutorrent.ui.theme.NuSuccessDark else com.nutorrent.ui.theme.NuSuccess
                         )
                     }
                     Row(
@@ -846,7 +876,7 @@ fun SettingsScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "• Swarm IP Broadcast: As required by the BitTorrent protocol, your IP address and listening port are shared with connected peers in the swarm and public trackers to coordinate file transfers.\n• Ephemeral Peer IDs: A new cryptographically random peer ID is generated on each session to eliminate long-term swarm tracking.",
+                        text = "• Swarm IP Broadcast: As required by the BitTorrent protocol, your IP address and listening port are shared with connected peers and trackers (including public fallback trackers for non-private torrents).\n• Community Tracker Sync: On launch, NuTorrent fetches public best-tracker lists over HTTPS from jsDelivr/GitHub (no device identifiers sent).\n• Transport Encryption: Peer connections are unencrypted TCP (no MSE/PE). Private torrents (BEP 27) are strictly isolated from DHT, PEX, LPD, and fallback trackers.\n• Ephemeral Peer IDs: A new random peer ID is generated on each session.",
                         fontSize = 11.sp,
                         lineHeight = 16.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -866,7 +896,7 @@ fun SettingsScreen(
 
                 val diagText = buildString {
                     appendLine("NuTorrent Diagnostics")
-                    appendLine("App Version: 1.0.1 (Production Release)")
+                    appendLine("App Version: ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})")
                     appendLine("Android OS: Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})")
                     appendLine("Device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
                     appendLine("Storage: ${settings.defaultDownloadPath}")
@@ -921,7 +951,7 @@ fun SettingsScreen(
                         Column {
                             Text("NuTorrent", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                             Text(
-                                text = "Version 1.0.1 Production Release",
+                                text = "Version ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

@@ -10,11 +10,14 @@
 }
 -keep class * extends androidx.room.RoomDatabase
 -dontwarn androidx.room.paging.**
--keep class com.nutorrent.data.local.entity.** { *; }
+-keep class com.nutorrent.data.database.** { *; }
+
+# Fast-resume & core domain models
+-keep class com.nutorrent.data.storage.FastResumeData { *; }
+-keep class com.nutorrent.core.model.** { *; }
 
 # Torrent Metainfo and protocol models
 -keep class com.nutorrent.torrent.metainfo.** { *; }
--keep class com.nutorrent.torrent.model.** { *; }
 
 # Kotlin Coroutines
 -keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}

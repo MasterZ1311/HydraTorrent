@@ -12,8 +12,8 @@
 <p align="center">
   <a href="release/nutorrent-release.apk"><img src="https://img.shields.io/badge/Download_APK-v1.0.4_(2.9_MB)-00D2FF?style=for-the-badge&logo=android&logoColor=black" alt="Download APK" /></a>
   <img src="https://img.shields.io/badge/Architecture-Pure_Kotlin_NIO-10B981?style=for-the-badge&logo=kotlin&logoColor=white" alt="Pure Kotlin" />
-  <img src="https://img.shields.io/badge/UI-Jetpack_Compose_120Hz-6366F1?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
-  <img src="https://img.shields.io/badge/Tests-208%20Passed%20(45%20Suites)-00F5A0?style=for-the-badge" alt="Tests Passed" />
+  <img src="https://img.shields.io/badge/UI-Jetpack_Compose-6366F1?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
+  <img src="https://img.shields.io/badge/Tests-213%20Passed%20(46%20Suites)-00F5A0?style=for-the-badge" alt="Tests Passed" />
 </p>
 
 ---
@@ -91,10 +91,10 @@ NuTorrent enforces strict architectural boundaries, decoupling the network engin
 com.nutorrent
 │
 ├── core                  # Domain models, device sensors (Battery/Network), haptics & audio
-├── data                  # Room SQLite database (Schema v4), storage engines & fast-resume
+├── data                  # Room SQLite database (Schema v6), storage engines & fast-resume
 ├── torrent               # Pure Kotlin BitTorrent protocol, DHT, UPnP, PEX & piece scheduling
 ├── service               # Android Foreground Service for persistent high-throughput transfers
-└── ui                    # 120Hz Jetpack Compose screens, cyber-kinetic widgets & typography
+└── ui                    # Jetpack Compose screens, motion widgets & Material 3 theming
 ```
 
 ### Protocol & Engine Innovations
@@ -125,7 +125,7 @@ BUILD SUCCESSFUL — 208 tests passed across 45 test suites (0 failures)
 - ✅ BEP 6 Fast Extension message handling (`AllowedFast`, `RejectRequest`).
 - ✅ Multi-tier tracker retry sequences, UDP binary protocol handshakes, and timeout backoffs.
 - ✅ Multi-file contiguous byte offset calculation and boundary crossing.
-- ✅ Room schema migration pipeline (v1 → v2 → v3 → v4).
+- ✅ Room schema migration pipeline (v1 → v2 → v3 → v4 → v5 → v6).
 - ✅ Live local peer loopback streaming simulation under simulated network choke conditions.
 
 ---

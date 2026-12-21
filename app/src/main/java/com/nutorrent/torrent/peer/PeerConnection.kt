@@ -75,16 +75,22 @@ class PeerConnection(
     private val isRunning = AtomicBoolean(false)
     private var readerJob: Job? = null
 
+    @Volatile
     var peerId: ByteArray? = null
         private set
+    @Volatile
     var isChokingUs: Boolean = true
         private set
+    @Volatile
     var chokeReceivedAt: Long = 0L
         private set
+    @Volatile
     var isInterestedInUs: Boolean = false
         private set
+    @Volatile
     var weAreChoking: Boolean = true
         private set
+    @Volatile
     var weAreInterested: Boolean = false
         private set
 
@@ -93,12 +99,16 @@ class PeerConnection(
     val downloadedBytes = AtomicLong(0L)
     val uploadedBytes = AtomicLong(0L)
     val pendingRequests = ConcurrentHashMap<BlockRequest, Long>()
+    @Volatile
     var lastActivityTime: Long = System.currentTimeMillis()
         private set
+    @Volatile
     var isHandshakeComplete: Boolean = false
         private set
+    @Volatile
     var peerSupportsFastExtension: Boolean = false
         private set
+    @Volatile
     var peerSupportsExtensionProtocol: Boolean = false
         private set
 
@@ -150,7 +160,6 @@ class PeerConnection(
                     connectAndPerformHandshake()
                 }
                 listener.onHandshakeCompleted(this@PeerConnection)
-                sendInterested()
                 readLoop()
             } catch (e: Throwable) {
                 if (isActive) {
@@ -163,6 +172,7 @@ class PeerConnection(
         }
     }
 
+    @Volatile
     var peerExtensions: Map<String, Int> = emptyMap()
         private set
 

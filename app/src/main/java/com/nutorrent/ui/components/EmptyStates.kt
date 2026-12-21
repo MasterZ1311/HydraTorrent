@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
@@ -55,60 +57,51 @@ fun NuEmptyState(
     title: String,
     subtitle: String,
     modifier: Modifier = Modifier,
-    accentColor: Color = NuPrimary,
+    accentColor: Color = MaterialTheme.colorScheme.primary,
     primaryActionText: String? = null,
     onPrimaryAction: (() -> Unit)? = null,
     secondaryActionText: String? = null,
     onSecondaryAction: (() -> Unit)? = null
 ) {
-    val transition = rememberInfiniteTransition(label = "emptyStatePulse")
-    val pulseScale by transition.animateFloat(
-        initialValue = 0.95f,
-        targetValue = 1.05f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulseScale"
-    )
+    val isCompactHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 500
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 32.dp, vertical = 48.dp),
+            .verticalScroll(rememberScrollState())
+            .padding(
+                horizontal = 32.dp,
+                vertical = if (isCompactHeight) 16.dp else 48.dp
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Box(
             modifier = Modifier
-                .size(76.dp)
-                .graphicsLayer {
-                    scaleX = pulseScale
-                    scaleY = pulseScale
-                }
+                .size(if (isCompactHeight) 56.dp else 76.dp)
                 .clip(CircleShape)
-                .background(accentColor.copy(alpha = 0.12f)),
+                .background(accentColor.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = accentColor,
-                modifier = Modifier.size(38.dp)
+                modifier = Modifier.size(if (isCompactHeight) 28.dp else 38.dp)
             )
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(if (isCompactHeight) 12.dp else 20.dp))
 
         Text(
             text = title,
-            fontSize = 18.sp,
+            fontSize = if (isCompactHeight) 16.sp else 18.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center
         )
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(if (isCompactHeight) 6.dp else 8.dp))
 
         Text(
             text = subtitle,
@@ -120,7 +113,7 @@ fun NuEmptyState(
         )
 
         if (primaryActionText != null && onPrimaryAction != null) {
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(if (isCompactHeight) 14.dp else 24.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (secondaryActionText != null && onSecondaryAction != null) {
                     OutlinedButton(onClick = onSecondaryAction) {

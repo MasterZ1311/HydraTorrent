@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CloudDownload
@@ -71,6 +73,8 @@ fun AdaptiveNavigationLayout(
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isWideScreen = maxWidth >= 600.dp
+        val isCompactHeight = maxHeight < 500.dp
+        val primaryAccent = MaterialTheme.colorScheme.primary
 
         if (isWideScreen) {
             Row(modifier = Modifier.fillMaxSize()) {
@@ -80,46 +84,61 @@ fun AdaptiveNavigationLayout(
                         .width(220.dp)
                         .fillMaxHeight()
                         .background(MaterialTheme.colorScheme.surface)
-                        .padding(horizontal = 12.dp, vertical = 16.dp),
+                        .padding(
+                            horizontal = 12.dp,
+                            vertical = if (isCompactHeight) 8.dp else 16.dp
+                        ),
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState())
+                    ) {
                         // App Brand
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                            modifier = Modifier.padding(
+                                horizontal = 8.dp,
+                                vertical = if (isCompactHeight) 2.dp else 6.dp
+                            )
                         ) {
                             Image(
                                 painter = painterResource(R.drawable.ic_app_logo),
                                 contentDescription = "NuTorrent Logo",
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(if (isCompactHeight) 24.dp else 28.dp)
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
                                 text = "NuTorrent",
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
+                                fontSize = if (isCompactHeight) 15.sp else 16.sp,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(if (isCompactHeight) 8.dp else 16.dp))
 
                         // Quick Action Button
                         Button(
                             onClick = onAddTransferClick,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(40.dp),
+                                .height(if (isCompactHeight) 34.dp else 40.dp),
                             shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = NuPrimary)
+                            colors = ButtonDefaults.buttonColors(containerColor = primaryAccent),
+                            contentPadding = if (isCompactHeight) {
+                                androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                            } else {
+                                ButtonDefaults.ContentPadding
+                            }
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("New Transfer", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         }
 
-                        Spacer(modifier = Modifier.height(20.dp))
+                        Spacer(modifier = Modifier.height(if (isCompactHeight) 8.dp else 20.dp))
 
                         // Nav Destinations
                         NavDestination.entries.forEach { dest ->
@@ -129,25 +148,28 @@ fun AdaptiveNavigationLayout(
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(
-                                        if (isSelected) NuPrimary.copy(alpha = 0.12f)
+                                        if (isSelected) primaryAccent.copy(alpha = 0.12f)
                                         else MaterialTheme.colorScheme.surface
                                     )
                                     .clickable { onSelectDestination(dest) }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    .padding(
+                                        horizontal = 12.dp,
+                                        vertical = if (isCompactHeight) 5.dp else 10.dp
+                                    ),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
                                     imageVector = dest.icon,
                                     contentDescription = dest.label,
-                                    tint = if (isSelected) NuPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
+                                    tint = if (isSelected) primaryAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(17.dp)
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(
                                     text = dest.label,
                                     fontSize = 13.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) NuPrimary else MaterialTheme.colorScheme.onSurface,
+                                    color = if (isSelected) primaryAccent else MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.weight(1f)
                                 )
 
@@ -156,7 +178,7 @@ fun AdaptiveNavigationLayout(
                                     Box(
                                         modifier = Modifier
                                             .clip(CircleShape)
-                                            .background(NuPrimary)
+                                            .background(primaryAccent)
                                             .padding(horizontal = 6.dp, vertical = 2.dp)
                                     ) {
                                         Text(
@@ -182,41 +204,76 @@ fun AdaptiveNavigationLayout(
                                     }
                                 }
                             }
-                            Spacer(modifier = Modifier.height(4.dp))
+                            Spacer(modifier = Modifier.height(if (isCompactHeight) 1.dp else 4.dp))
                         }
                     }
 
                     // Bottom Storage Widget
                     if (freeDiskSpaceFormatted != null) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-                                .padding(10.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.Folder,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.height(if (isCompactHeight) 4.dp else 8.dp))
+                        if (isCompactHeight) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.Folder,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Free",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                                 Text(
-                                    text = "Free Storage",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = freeDiskSpaceFormatted,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = freeDiskSpaceFormatted,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                        } else {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                                    .padding(10.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.Folder,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Free Storage",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = freeDiskSpaceFormatted,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
                         }
                     }
                 }

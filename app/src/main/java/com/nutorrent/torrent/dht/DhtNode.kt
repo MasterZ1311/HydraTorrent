@@ -176,17 +176,25 @@ class DhtNode(
                 )
 
                 if (activePeers.isNotEmpty()) {
-                    // Send peers in 'values' list
-                    val compactList = activePeers.take(50).map { peer ->
+                    // Send compact IPv4 peers in 'values' list; skip non-IPv4 safely
+                    val compactList = activePeers.mapNotNull { peer ->
                         val parts = peer.ip.split(".")
+                        if (parts.size != 4) return@mapNotNull null
+                        val octets = parts.map { it.toIntOrNull() ?: return@mapNotNull null }
+                        if (octets.any { it !in 0..255 }) return@mapNotNull null
                         val buf = ByteBuffer.allocate(6).apply {
                             order(ByteOrder.BIG_ENDIAN)
-                            for (p in parts) put((p.toInt() and 0xFF).toByte())
+                            for (octet in octets) put(octet.toByte())
                             putShort(peer.port.toShort())
                         }
                         BencodeElement.BString(buf.array())
+                    }.take(50)
+                    if (compactList.isNotEmpty()) {
+                        returnValues["values"] = BencodeElement.BList(compactList)
+                    } else {
+                        val closest = routingTable.findClosestNodes(DhtNodeId(infoHashBytes))
+                        returnValues["nodes"] = BencodeElement.BString(DhtContact.toCompactNodes(closest))
                     }
-                    returnValues["values"] = BencodeElement.BList(compactList)
                 } else {
                     // Send closest nodes in 'nodes'
                     val closest = routingTable.findClosestNodes(DhtNodeId(infoHashBytes))

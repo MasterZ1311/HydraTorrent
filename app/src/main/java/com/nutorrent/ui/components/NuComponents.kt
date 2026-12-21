@@ -78,8 +78,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.luminance
+import com.nutorrent.BuildConfig
 import com.nutorrent.core.device.NuHaptics
 import com.nutorrent.core.model.PauseReason
 import com.nutorrent.core.model.PieceState
@@ -99,17 +102,21 @@ fun StatusBadge(
     modifier: Modifier = Modifier,
     pauseReason: PauseReason = PauseReason.NONE
 ) {
+    val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
+    val warningColor = if (isLight) NuWarningDark else NuWarning
+    val primaryColor = if (isLight) NuPrimaryDark else NuPrimary
+    val successColor = if (isLight) NuSuccessDark else NuSuccess
     val (bgColor, textColor, text) = when {
         state == TorrentState.PAUSED && pauseReason != PauseReason.NONE && pauseReason != PauseReason.USER_MANUAL ->
-            Triple(NuWarning.copy(alpha = 0.15f), NuWarning, pauseReason.label)
+            Triple(NuWarning.copy(alpha = 0.15f), warningColor, pauseReason.label)
         state == TorrentState.PAUSED -> Triple(NuSecondary.copy(alpha = 0.15f), NuSecondary, "Paused")
         state == TorrentState.QUEUED -> Triple(NuSecondary.copy(alpha = 0.15f), NuSecondary, "Queued")
-        state == TorrentState.FETCHING_METADATA -> Triple(NuPrimary.copy(alpha = 0.15f), NuPrimary, "Metadata")
-        state == TorrentState.DOWNLOADING -> Triple(NuPrimary.copy(alpha = 0.15f), NuPrimary, "Downloading")
-        state == TorrentState.DISCOVERING_PEERS -> Triple(NuPrimary.copy(alpha = 0.15f), NuPrimary, "Discovering")
-        state == TorrentState.VERIFYING -> Triple(NuWarning.copy(alpha = 0.15f), NuWarning, "Verifying")
-        state == TorrentState.SEEDING -> Triple(NuSuccess.copy(alpha = 0.15f), NuSuccess, "Completed • Seeding")
-        state == TorrentState.COMPLETED -> Triple(NuSuccess.copy(alpha = 0.15f), NuSuccess, "Completed")
+        state == TorrentState.FETCHING_METADATA -> Triple(NuPrimary.copy(alpha = 0.15f), primaryColor, "Metadata")
+        state == TorrentState.DOWNLOADING -> Triple(NuPrimary.copy(alpha = 0.15f), primaryColor, "Downloading")
+        state == TorrentState.DISCOVERING_PEERS -> Triple(NuPrimary.copy(alpha = 0.15f), primaryColor, "Discovering")
+        state == TorrentState.VERIFYING -> Triple(NuWarning.copy(alpha = 0.15f), warningColor, "Verifying")
+        state == TorrentState.SEEDING -> Triple(NuSuccess.copy(alpha = 0.15f), successColor, "Seeding")
+        state == TorrentState.COMPLETED -> Triple(NuSuccess.copy(alpha = 0.15f), successColor, "Completed")
         state == TorrentState.ERROR -> Triple(NuError.copy(alpha = 0.15f), NuError, "Error")
         else -> Triple(NuSecondary.copy(alpha = 0.15f), NuSecondary, state.name)
     }
@@ -168,7 +175,10 @@ fun StatusBadge(
             text = text,
             color = animatedTextColor,
             fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -211,26 +221,33 @@ fun PieceProgressBar(
         }
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "shimmerTransition")
-    val shimmerOffset by infiniteTransition.animateFloat(
-        initialValue = -1f,
-        targetValue = 2f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "shimmerOffset"
-    )
-
-    val sparkAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.40f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(600),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "sparkAlpha"
-    )
+    val shouldAnimate = isActive && !isFinished && targetProgress < 1f
+    val shimmerOffset: Float
+    val sparkAlpha: Float
+    if (shouldAnimate) {
+        val infiniteTransition = rememberInfiniteTransition(label = "shimmerTransition")
+        shimmerOffset = infiniteTransition.animateFloat(
+            initialValue = -1f,
+            targetValue = 2f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "shimmerOffset"
+        ).value
+        sparkAlpha = infiniteTransition.animateFloat(
+            initialValue = 0.40f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(600),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "sparkAlpha"
+        ).value
+    } else {
+        shimmerOffset = 0f
+        sparkAlpha = 0f
+    }
 
     // Throughput-coupled height pulsing (>5 MB/s activates thicker beam)
     val animatedHeight by animateDpAsState(
@@ -729,40 +746,44 @@ fun AnimatedNuLogo(
         label = "LogoFlip"
     )
 
-    // Continuous orbital rotation (accelerates when transfers are active)
-    val infiniteTransition = rememberInfiniteTransition(label = "LogoMotion")
-    val orbitDuration = if (isTransferActive) 3500 else 7000
-    val ringRotation by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(orbitDuration, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "OrbitRotation"
-    )
-
-    // Ambient breathing glow pulse
-    val glowAlpha by infiniteTransition.animateFloat(
-        initialValue = if (isTransferActive) 0.35f else 0.15f,
-        targetValue = if (isTransferActive) 0.85f else 0.45f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(if (isTransferActive) 1000 else 2200, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "GlowAlpha"
-    )
-
-    // Subtle micro-float
-    val floatOffset by infiniteTransition.animateFloat(
-        initialValue = -1.5f,
-        targetValue = 1.5f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1800, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "FloatOffset"
-    )
+    // Only run continuous orbital animations while transfers are active (saves CPU/GPU/battery while idle)
+    val ringRotation: Float
+    val glowAlpha: Float
+    val floatOffset: Float
+    if (isTransferActive) {
+        val infiniteTransition = rememberInfiniteTransition(label = "LogoMotion")
+        ringRotation = infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(3500, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "OrbitRotation"
+        ).value
+        glowAlpha = infiniteTransition.animateFloat(
+            initialValue = 0.35f,
+            targetValue = 0.85f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1000, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "GlowAlpha"
+        ).value
+        floatOffset = infiniteTransition.animateFloat(
+            initialValue = -1.5f,
+            targetValue = 1.5f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1800, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "FloatOffset"
+        ).value
+    } else {
+        ringRotation = 0f
+        glowAlpha = 0.30f
+        floatOffset = 0f
+    }
 
     val primaryColor = NuPrimary
     val accentColor = if (isTransferActive) NuCyberEmerald else NuPrimaryDark
@@ -935,6 +956,9 @@ fun NuLogoLoadingIndicator(
 fun NuAboutEngineDialog(
     onDismiss: () -> Unit
 ) {
+    val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
+    val accentSuccess = if (isLight) NuSuccessDark else NuCyberEmerald
+    val accentInfo = if (isLight) NuPrimaryDark else NuNeonPlasma
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -942,17 +966,17 @@ fun NuAboutEngineDialog(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                AnimatedNuLogo(size = 36.dp, isTransferActive = true, interactive = false)
+                AnimatedNuLogo(size = 36.dp, isTransferActive = false, interactive = false)
                 Column {
                     Text(
                         text = "NuTorrent Engine",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = NuPrimary
+                        color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "v1.0.0 Cyber-Edition",
+                        text = "v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
                         style = MaterialTheme.typography.labelSmall,
-                        color = NuSecondary
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -963,43 +987,48 @@ fun NuAboutEngineDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "High-Performance Pure Kotlin BitTorrent Engine built for maximum throughput, hardware acceleration, and battery efficiency.",
+                    text = "Pure Kotlin BitTorrent client built with non-blocking coroutines, SHA-1 verified piece storage, and zero ads or telemetry.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = NuGlassCard,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, NuGlassBorder),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "⚡ Engine: Pure Kotlin Coroutines & NIO",
+                            text = "• Engine: Pure Kotlin Coroutines & Sockets",
                             style = MaterialTheme.typography.labelMedium,
-                            color = NuCyberEmerald
+                            color = accentSuccess
                         )
                         Text(
-                            text = "🔒 Security: Encrypted P2P & Clean Sandbox",
+                            text = "• Privacy: Zero Telemetry & Sandboxed Paths",
                             style = MaterialTheme.typography.labelMedium,
-                            color = NuNeonPlasma
+                            color = accentInfo
                         )
                         Text(
-                            text = "🎮 UI: 120Hz Jetpack Compose & Haptics",
+                            text = "• Integrity: SHA-1 Pieces & Persistent Fast-Resume",
                             style = MaterialTheme.typography.labelMedium,
-                            color = NuPrimary
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
+                Text(
+                    text = "Note: BitTorrent peer traffic is not MSE/PE encrypted. Use a VPN if your network requires encrypted P2P transport.",
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("DISMISS", color = NuPrimary, fontWeight = FontWeight.Bold)
+                Text("DISMISS", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
             }
         },
-        containerColor = com.nutorrent.ui.theme.NuDarkCard
+        containerColor = MaterialTheme.colorScheme.surface
     )
 }
 

@@ -2,11 +2,13 @@ package com.nutorrent.data.storage
 
 import com.nutorrent.core.util.Lg
 import com.nutorrent.core.util.LogCategory
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.io.ObjectInputStream
-import java.io.ObjectOutputStream
 import java.io.Serializable
 import java.util.concurrent.ConcurrentHashMap
 
@@ -56,7 +58,12 @@ data class FastResumeData(
  */
 object FastResumeManager {
 
+    private const val MAGIC = 0x4E555452 // "NUTR"
+    private const val FORMAT_VERSION = 1
+    private const val MAX_BITFIELD_BYTES = 16 * 1024 * 1024 // 16 MiB safety cap
+
     private val memoryCache = ConcurrentHashMap<String, FastResumeData>()
+    @Volatile
     var cacheDir: File? = null
 
     fun setBaseDirectory(dir: File) {
@@ -64,7 +71,8 @@ object FastResumeManager {
     }
 
     /**
-     * Persists fast-resume information in-memory and to disk.
+     * Persists fast-resume information in-memory and atomically to disk using a
+     * versioned binary format immune to R8/ProGuard obfuscation.
      */
     fun save(data: FastResumeData) {
         memoryCache[data.infoHash] = data
@@ -72,8 +80,27 @@ object FastResumeManager {
         try {
             if (!dir.exists()) dir.mkdirs()
             val file = File(dir, "${data.infoHash}.resume")
-            ObjectOutputStream(FileOutputStream(file)).use { oos ->
-                oos.writeObject(data)
+            val tmpFile = File(dir, "${data.infoHash}.resume.tmp")
+            DataOutputStream(BufferedOutputStream(FileOutputStream(tmpFile))).use { out ->
+                out.writeInt(MAGIC)
+                out.writeInt(FORMAT_VERSION)
+                out.writeUTF(data.infoHash)
+                out.writeBoolean(data.isComplete)
+                out.writeInt(data.completedPieces)
+                out.writeInt(data.totalPieces)
+                out.writeLong(data.verifiedBytes)
+                out.writeLong(data.totalBytes)
+                out.writeLong(data.timestamp)
+                out.writeInt(data.bitfield.size)
+                out.write(data.bitfield)
+                out.flush()
+            }
+            if (file.exists() && !file.delete()) {
+                // On POSIX overwrite via renameTo usually works directly
+            }
+            if (!tmpFile.renameTo(file)) {
+                tmpFile.copyTo(file, overwrite = true)
+                tmpFile.delete()
             }
         } catch (e: Exception) {
             Lg.w(LogCategory.STORAGE, "Failed writing fastresume for ${data.infoHash}: ${e.message}")
@@ -81,7 +108,7 @@ object FastResumeManager {
     }
 
     /**
-     * Loads fast-resume data for a given info-hash.
+     * Loads and validates fast-resume data for a given info-hash.
      */
     fun load(infoHash: String): FastResumeData? {
         memoryCache[infoHash]?.let { return it }
@@ -89,11 +116,46 @@ object FastResumeManager {
         val file = File(dir, "$infoHash.resume")
         if (!file.exists()) return null
         return try {
-            ObjectInputStream(FileInputStream(file)).use { ois ->
-                val data = ois.readObject() as? FastResumeData
-                if (data != null) {
-                    memoryCache[infoHash] = data
+            DataInputStream(BufferedInputStream(FileInputStream(file))).use { inp ->
+                val magic = inp.readInt()
+                val version = inp.readInt()
+                if (magic != MAGIC || version != FORMAT_VERSION) {
+                    Lg.w(LogCategory.STORAGE, "Ignoring incompatible fastresume file for $infoHash (magic=$magic, version=$version)")
+                    return null
                 }
+                val storedHash = inp.readUTF()
+                val isComplete = inp.readBoolean()
+                val completedPieces = inp.readInt()
+                val totalPieces = inp.readInt()
+                val verifiedBytes = inp.readLong()
+                val totalBytes = inp.readLong()
+                val timestamp = inp.readLong()
+                val bitfieldLen = inp.readInt()
+                if (storedHash != infoHash ||
+                    totalPieces < 0 ||
+                    completedPieces < 0 ||
+                    completedPieces > totalPieces ||
+                    verifiedBytes < 0L ||
+                    totalBytes < 0L ||
+                    bitfieldLen < 0 ||
+                    bitfieldLen > MAX_BITFIELD_BYTES
+                ) {
+                    Lg.w(LogCategory.STORAGE, "Ignoring corrupt fastresume metadata for $infoHash")
+                    return null
+                }
+                val bitfield = ByteArray(bitfieldLen)
+                inp.readFully(bitfield)
+                val data = FastResumeData(
+                    infoHash = storedHash,
+                    isComplete = isComplete,
+                    completedPieces = completedPieces,
+                    totalPieces = totalPieces,
+                    verifiedBytes = verifiedBytes,
+                    totalBytes = totalBytes,
+                    bitfield = bitfield,
+                    timestamp = timestamp
+                )
+                memoryCache[infoHash] = data
                 data
             }
         } catch (e: Exception) {

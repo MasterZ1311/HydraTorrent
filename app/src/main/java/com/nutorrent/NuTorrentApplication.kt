@@ -47,13 +47,20 @@ class NuTorrentApplication : Application() {
     override fun onCreate() {
         super.onCreate()
 
+        val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             Lg.e(LogCategory.ENGINE, "Uncaught exception on thread ${thread.name}: ${throwable.message}", throwable)
             try {
                 val file = java.io.File(filesDir, "last_crash.log")
                 file.writeText("${java.util.Date()}\nThread: ${thread.name}\n${android.util.Log.getStackTraceString(throwable)}")
             } catch (_: Exception) {}
+            previousHandler?.uncaughtException(thread, throwable)
         }
+
+        // Persist fast-resume snapshots on disk under app-private filesDir so partial & complete
+        // torrents resume instantly across process kills and device reboots.
+        com.nutorrent.data.storage.FastResumeManager.setBaseDirectory(filesDir)
+        com.nutorrent.torrent.tracker.CommunityTrackersSync.userAgent = "NuTorrent/${BuildConfig.VERSION_NAME}"
 
         settingsRepository = SettingsRepository(this)
         torrentEngine = TorrentEngine(
@@ -166,6 +173,7 @@ class NuTorrentApplication : Application() {
                 torrentEngine.setWifiOnlyMode(s.wifiOnly)
                 torrentEngine.setLpdEnabled(s.enableLpd)
                 torrentEngine.setGlobalUploadLimit(s.uploadSpeedLimitBps)
+                torrentEngine.updateDefaultMaxPeerConnections(s.maxPeerConnections)
                 torrentEngine.updateGovernorConfig(
                     com.nutorrent.core.model.ResourceGovernorConfig(
                         maxActiveDownloads = s.maxActiveDownloads,

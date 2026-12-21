@@ -83,7 +83,7 @@ fun TorrentTableView(
 
             TableHeaderCell(
                 text = "NAME",
-                width = 240.dp,
+                width = 190.dp,
                 isSorted = currentSortOrder == TorrentSortOrder.NAME,
                 ascending = sortAscending,
                 onClick = { onSortChange(TorrentSortOrder.NAME) }
@@ -91,7 +91,7 @@ fun TorrentTableView(
 
             TableHeaderCell(
                 text = "STATUS",
-                width = 110.dp
+                width = 112.dp
             )
 
             TableHeaderCell(
@@ -170,7 +170,7 @@ fun TorrentTableView(
                     }
 
                     // Name Column
-                    Column(modifier = Modifier.width(240.dp)) {
+                    Column(modifier = Modifier.width(190.dp).padding(end = 8.dp)) {
                         Text(
                             text = item.name,
                             fontSize = 13.sp,
@@ -181,16 +181,16 @@ fun TorrentTableView(
                     }
 
                     // Status Column
-                    Box(modifier = Modifier.width(110.dp)) {
+                    Box(modifier = Modifier.width(112.dp).padding(end = 8.dp)) {
                         StatusBadge(state = item.state, pauseReason = item.pauseReason)
                     }
 
                     // Progress Column
-                    Column(modifier = Modifier.width(140.dp)) {
+                    Column(modifier = Modifier.width(140.dp).padding(end = 8.dp)) {
                         PieceProgressBar(
                             progress = item.progress.progressFraction,
                             isActive = item.state.isActive,
-                            isFinished = item.state.isFinished,
+                            isFinished = item.state.isFinished || item.progress.progressFraction >= 1f,
                             downloadSpeedBps = item.progress.downloadSpeedBps
                         )
                         Spacer(modifier = Modifier.height(2.dp))

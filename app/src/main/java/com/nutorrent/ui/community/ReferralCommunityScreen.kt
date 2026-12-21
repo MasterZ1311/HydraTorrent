@@ -43,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -54,6 +55,7 @@ import com.nutorrent.data.repository.UserSettings
 import com.nutorrent.ui.theme.NuPrimary
 import com.nutorrent.ui.theme.NuSecondary
 import com.nutorrent.ui.theme.NuSuccess
+import com.nutorrent.ui.theme.NuSuccessDark
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -65,13 +67,16 @@ fun ReferralCommunityScreen(
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     val scrollState = rememberScrollState()
+    val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
+    val primaryAccent = MaterialTheme.colorScheme.primary
+    val successAccent = if (isLight) NuSuccessDark else NuSuccess
 
-    val shareText = "Download NuTorrent for Android — Fast, native, ad-free BitTorrent client with direct swarm transfer and storage guardian! https://github.com/MasterZ1311/NuTorrent"
+    val shareText = "Download NuTorrent for Android — Fast, pure-Kotlin, ad-free BitTorrent client with direct swarm transfer! https://github.com/MasterZ1311/NuTorrent"
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Community & Referrals", fontWeight = FontWeight.Bold) },
+                title = { Text("Community & Share", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -106,13 +111,13 @@ fun ReferralCommunityScreen(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .background(NuPrimary.copy(alpha = 0.15f)),
+                            .background(primaryAccent.copy(alpha = 0.15f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.Hub,
                             contentDescription = null,
-                            tint = NuPrimary,
+                            tint = primaryAccent,
                             modifier = Modifier.size(26.dp)
                         )
                     }
@@ -157,7 +162,7 @@ fun ReferralCommunityScreen(
                         OutlinedButton(
                             onClick = {
                                 clipboardManager.setText(AnnotatedString(shareText))
-                                Toast.makeText(context, "Referral link copied to clipboard!", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "Share link copied to clipboard!", Toast.LENGTH_SHORT).show()
                             }
                         ) {
                             Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -195,7 +200,7 @@ fun ReferralCommunityScreen(
                                 text = FormatUtils.formatBytes(userSettings.lifetimeUploadedBytes),
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = NuSuccess
+                                color = successAccent
                             )
                         }
 
@@ -214,7 +219,7 @@ fun ReferralCommunityScreen(
                                 text = "${userSettings.completedTorrentsCount}",
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = NuPrimary
+                                color = primaryAccent
                             )
                         }
                     }
@@ -238,7 +243,7 @@ fun ReferralCommunityScreen(
                             Icon(
                                 imageVector = Icons.Default.Shield,
                                 contentDescription = null,
-                                tint = if (ratio >= 1.0) NuSuccess else NuSecondary,
+                                tint = if (ratio >= 1.0) successAccent else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
@@ -252,7 +257,7 @@ fun ReferralCommunityScreen(
                             text = String.format("%.2f", ratio),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (ratio >= 1.0) NuSuccess else MaterialTheme.colorScheme.onSurface
+                            color = if (ratio >= 1.0) successAccent else MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
