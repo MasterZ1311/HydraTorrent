@@ -237,17 +237,18 @@ fun AddTorrentScreen(
         }
     }
 
-    var assessment by androidx.compose.runtime.remember(metadata, selectedFileIndices, destinationPath) {
+    var assessmentState by androidx.compose.runtime.remember(metadata, selectedFileIndices, destinationPath) {
         androidx.compose.runtime.mutableStateOf<com.nutorrent.data.storage.StorageAssessment?>(null)
     }
     androidx.compose.runtime.LaunchedEffect(metadata, selectedFileIndices, destinationPath) {
         val meta = metadata
-        assessment = if (meta != null) {
+        assessmentState = if (meta != null) {
             withContext(Dispatchers.IO) {
                 StorageCalculator.assessStorage(context, destinationPath, meta, selectedFileIndices)
             }
         } else null
     }
+    val assessment = assessmentState
 
     if (showLowStorageDialog && assessment != null) {
         AlertDialog(
