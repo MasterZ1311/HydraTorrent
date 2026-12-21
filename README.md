@@ -139,7 +139,7 @@ BUILD SUCCESSFUL — 213 tests passed across 46 test suites (0 failures)
 
 ```bash
 # Clone the repository
-git clone https://github.com/MasterZ1311/NuTorrent.git
+git clone https://github.com/MasterZ1311/HydraTorrent.git
 cd NuTorrent
 
 # Build the Release APK

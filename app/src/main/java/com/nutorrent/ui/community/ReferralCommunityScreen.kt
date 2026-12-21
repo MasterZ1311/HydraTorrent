@@ -71,7 +71,7 @@ fun ReferralCommunityScreen(
     val primaryAccent = MaterialTheme.colorScheme.primary
     val successAccent = if (isLight) NuSuccessDark else NuSuccess
 
-    val shareText = "Download HydraTorrent for Android — Fast, pure-Kotlin, ad-free BitTorrent client with direct swarm transfer! https://github.com/MasterZ1311/NuTorrent"
+    val shareText = "Download HydraTorrent for Android — Fast, pure-Kotlin, ad-free BitTorrent client with direct swarm transfer! https://github.com/MasterZ1311/HydraTorrent"
 
     Scaffold(
         topBar = {
@@ -300,7 +300,7 @@ fun ReferralCommunityScreen(
                         onClick = {
                             val intent = Intent(
                                 Intent.ACTION_VIEW,
-                                android.net.Uri.parse("https://github.com/MasterZ1311/NuTorrent")
+                                android.net.Uri.parse("https://github.com/MasterZ1311/HydraTorrent")
                             )
                             context.startActivity(intent)
                         }

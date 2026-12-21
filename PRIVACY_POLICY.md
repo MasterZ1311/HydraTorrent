@@ -56,4 +56,4 @@ If we update this Privacy Policy in the future, the updated version will be post
 ### 7. Contact Us
 
 If you have questions or inquiries regarding this Privacy Policy or HydraTorrent, you can reach out via GitHub Issues:
-* **Project Repository**: https://github.com/MasterZ1311/NuTorrent
+* **Project Repository**: https://github.com/MasterZ1311/HydraTorrent
