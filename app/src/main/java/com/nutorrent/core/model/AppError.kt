@@ -124,7 +124,7 @@ sealed class AppError(
     class DestinationPermissionRevoked(val destination: String, cause: Throwable? = null) :
         AppError(
             title = "Destination permission revoked",
-            userMessage = "NuTorrent lost access to the selected download folder. Storage permission was revoked by the system or user.",
+            userMessage = "HydraTorrent lost access to the selected download folder. Storage permission was revoked by the system or user.",
             actionText = "Re-select Folder",
             action = ErrorAction.CHOOSE_LOCATION,
             category = ErrorCategory.STORAGE,
@@ -229,7 +229,7 @@ sealed class AppError(
     class DestinationNotWritable(val destination: String, cause: Throwable? = null) :
         AppError(
             title = "Destination not writable",
-            userMessage = "NuTorrent does not have write permissions for the selected directory.",
+            userMessage = "HydraTorrent does not have write permissions for the selected directory.",
             actionText = "Re-select Folder",
             action = ErrorAction.CHOOSE_LOCATION,
             category = ErrorCategory.STORAGE,

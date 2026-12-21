@@ -85,7 +85,7 @@ class NuTorrentTileService : TileService() {
         val paused = torrents.filter { it.state == TorrentState.PAUSED }
         val downBps = active.sumOf { it.progress.downloadSpeedBps }
 
-        tile.label = "NuTorrent"
+        tile.label = "HydraTorrent"
         when {
             active.isNotEmpty() -> {
                 tile.state = Tile.STATE_ACTIVE

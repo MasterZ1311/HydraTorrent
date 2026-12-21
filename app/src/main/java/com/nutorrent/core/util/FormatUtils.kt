@@ -115,7 +115,7 @@ object FormatUtils {
         }
         if (trimmed.endsWith("/NuTorrent") || trimmed.endsWith("\\NuTorrent") || trimmed.contains("/NuTorrent/") || trimmed.contains("\\NuTorrent\\")) {
             if (trimmed.contains("/Android/data/com.nutorrent/files") || trimmed.contains("\\Android\\data\\com.nutorrent\\files")) {
-                return "Internal Storage / NuTorrent (App Storage)"
+                return "Internal Storage / HydraTorrent (App Storage)"
             }
             if (trimmed.startsWith("/storage/emulated/0/")) {
                 return trimmed.replace("/storage/emulated/0/", "Internal Storage / ")
@@ -123,10 +123,10 @@ object FormatUtils {
             if (trimmed.startsWith("/storage/emulated/0")) {
                 return trimmed.replace("/storage/emulated/0", "Internal Storage / ")
             }
-            return "Internal Storage / NuTorrent"
+            return "Internal Storage / HydraTorrent"
         }
         if (trimmed.contains("/Android/data/com.nutorrent/files") || trimmed.contains("\\Android\\data\\com.nutorrent\\files")) {
-            return "Internal Storage / NuTorrent (App Storage)"
+            return "Internal Storage / HydraTorrent (App Storage)"
         }
         if (trimmed.startsWith("/storage/emulated/0/")) {
             return trimmed.replace("/storage/emulated/0/", "Internal Storage / ")

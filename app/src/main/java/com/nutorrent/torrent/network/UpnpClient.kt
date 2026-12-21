@@ -256,7 +256,7 @@ object UpnpClient {
             <NewInternalPort>$port</NewInternalPort>
             <NewInternalClient>$localIp</NewInternalClient>
             <NewEnabled>1</NewEnabled>
-            <NewPortMappingDescription>NuTorrent</NewPortMappingDescription>
+            <NewPortMappingDescription>HydraTorrent</NewPortMappingDescription>
             <NewLeaseDuration>0</NewLeaseDuration>
             </u:AddPortMapping>
             </s:Body>

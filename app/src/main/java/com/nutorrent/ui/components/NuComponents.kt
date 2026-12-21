@@ -866,7 +866,7 @@ fun AnimatedNuLogo(
         // The core App Logo Icon
         Image(
             painter = painterResource(id = R.drawable.ic_app_logo),
-            contentDescription = "NuTorrent Logo",
+            contentDescription = "HydraTorrent Logo",
             modifier = Modifier
                 .size(size * 0.72f)
                 .clip(CircleShape)
@@ -969,7 +969,7 @@ fun NuAboutEngineDialog(
                 AnimatedNuLogo(size = 36.dp, isTransferActive = false, interactive = false)
                 Column {
                     Text(
-                        text = "NuTorrent Engine",
+                        text = "HydraTorrent Engine",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.primary
                     )

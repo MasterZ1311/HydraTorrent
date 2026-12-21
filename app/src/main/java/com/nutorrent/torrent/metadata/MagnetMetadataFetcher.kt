@@ -483,7 +483,7 @@ class MagnetMetadataFetcher(
                     connectTimeout = 6000
                     readTimeout = 10000
                     instanceFollowRedirects = false // Controlled redirect hops with bounds checking
-                    setRequestProperty("User-Agent", "NuTorrent/1.0.0")
+                    setRequestProperty("User-Agent", "HydraTorrent/1.0.5")
                 }
 
                 val responseCode = conn.responseCode

@@ -19,13 +19,13 @@ class DefaultStorageTest {
         assertEquals("Internal Storage / NuTorrent", FormatUtils.formatStoragePath(rootPath))
 
         val appPath = "/storage/emulated/0/Android/data/com.nutorrent/files/NuTorrent"
-        assertEquals("Internal Storage / NuTorrent (App Storage)", FormatUtils.formatStoragePath(appPath))
+        assertEquals("Internal Storage / HydraTorrent (App Storage)", FormatUtils.formatStoragePath(appPath))
 
         val customSubpath = "/storage/emulated/0/Download/NuTorrent"
         assertEquals("Internal Storage / Download/NuTorrent", FormatUtils.formatStoragePath(customSubpath))
 
         val arbitraryNuTorrent = "D:/Storage/NuTorrent"
-        assertEquals("Internal Storage / NuTorrent", FormatUtils.formatStoragePath(arbitraryNuTorrent))
+        assertEquals("Internal Storage / HydraTorrent", FormatUtils.formatStoragePath(arbitraryNuTorrent))
     }
 
     @Test

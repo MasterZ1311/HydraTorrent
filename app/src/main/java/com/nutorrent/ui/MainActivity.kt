@@ -647,7 +647,7 @@ fun NuAppSplashScreen(
             )
             Spacer(modifier = Modifier.height(24.dp))
             Text(
-                text = "NuTorrent",
+                text = "HydraTorrent",
                 style = MaterialTheme.typography.headlineMedium.copy(
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.5).sp

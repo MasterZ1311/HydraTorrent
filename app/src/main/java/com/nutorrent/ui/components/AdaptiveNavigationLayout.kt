@@ -105,12 +105,12 @@ fun AdaptiveNavigationLayout(
                         ) {
                             Image(
                                 painter = painterResource(R.drawable.ic_app_logo),
-                                contentDescription = "NuTorrent Logo",
+                                contentDescription = "HydraTorrent Logo",
                                 modifier = Modifier.size(if (isCompactHeight) 24.dp else 28.dp)
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
-                                text = "NuTorrent",
+                                text = "HydraTorrent",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = if (isCompactHeight) 15.sp else 16.sp,
                                 color = MaterialTheme.colorScheme.onSurface

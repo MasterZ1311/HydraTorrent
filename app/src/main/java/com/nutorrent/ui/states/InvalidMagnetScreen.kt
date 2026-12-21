@@ -46,7 +46,7 @@ fun InvalidMagnetScreen(
         badgeColor = NuError,
         simpleHeadline = "Invalid Magnet Link",
         simpleGlance = "This link could not be recognized as a valid torrent magnet. Key download parameters like the swarm hash are missing or broken.",
-        whatHappened = "The link does not follow the BitTorrent Magnet URI specification (BEP 9). NuTorrent needs an exact-topic identifier (xt=urn:btih:) to discover peers in the DHT network.",
+        whatHappened = "The link does not follow the BitTorrent Magnet URI specification (BEP 9). HydraTorrent needs an exact-topic identifier (xt=urn:btih:) to discover peers in the DHT network.",
         whyItHappened = listOf(
             "The link was cut off or only partially selected when copying from the browser.",
             "The link points to a normal webpage (http:// or https://) rather than a magnet: URI.",
@@ -68,7 +68,7 @@ fun InvalidMagnetScreen(
             TroubleshootingStep(
                 stepNumber = 3,
                 title = "Open a .torrent file instead",
-                description = "If the website offers a .torrent file, download it and open it directly in NuTorrent. It contains the exact same swarm data."
+                description = "If the website offers a .torrent file, download it and open it directly in HydraTorrent. It contains the exact same swarm data."
             )
         ),
         technicalDetails = buildString {

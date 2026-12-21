@@ -65,7 +65,7 @@ fun OnboardingFlow(
     val steps = listOf(
         OnboardingStep(
             title = "Flexible Download Storage",
-            description = "By default, NuTorrent saves into private app storage (removed on uninstall). You can optionally pick a public folder like Downloads anytime.",
+            description = "By default, HydraTorrent saves into private app storage (removed on uninstall). You can optionally pick a public folder like Downloads anytime.",
             icon = Icons.Default.FolderSpecial,
             accentColor = NuPrimary
         ),

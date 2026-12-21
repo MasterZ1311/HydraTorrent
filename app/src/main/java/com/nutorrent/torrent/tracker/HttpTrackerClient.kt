@@ -36,7 +36,7 @@ class HttpTrackerClient(
             connection.connectTimeout = connectTimeoutMs
             connection.readTimeout = readTimeoutMs
             connection.requestMethod = "GET"
-            connection.setRequestProperty("User-Agent", "NuTorrent/1.0.0")
+            connection.setRequestProperty("User-Agent", "HydraTorrent/1.0.5")
             connection.setRequestProperty("Accept", "*/*")
             connection.instanceFollowRedirects = true
 

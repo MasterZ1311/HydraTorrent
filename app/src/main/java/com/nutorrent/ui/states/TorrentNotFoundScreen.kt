@@ -35,7 +35,7 @@ fun TorrentNotFoundScreen(
         simpleHeadline = "Torrent Not Found",
         simpleGlance = "We couldn't locate this torrent in your download list. It may have been removed, cleared from history, or opened from an expired link.",
         whatHappened = if (infoHashHex.isNotBlank()) {
-            "NuTorrent searched your active database for swarm hash $infoHashHex, but no active or stored torrent matches this identifier."
+            "HydraTorrent searched your active database for swarm hash $infoHashHex, but no active or stored torrent matches this identifier."
         } else {
             "The requested torrent is not registered in your active database."
         },
@@ -55,7 +55,7 @@ fun TorrentNotFoundScreen(
                 stepNumber = 2,
                 title = "Re-add the torrent file or magnet link",
                 description = "Re-open the original .torrent file or re-paste the magnet link to re-register it in your library.",
-                tip = "NuTorrent will verify existing data and pick up where you left off."
+                tip = "HydraTorrent will verify existing data and pick up where you left off."
             ),
             TroubleshootingStep(
                 stepNumber = 3,

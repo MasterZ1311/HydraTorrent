@@ -102,7 +102,7 @@ fun CommandPaletteDialog(
             CommandPaletteAction("filter_dl", "View Downloading", "Show active download queue", Icons.Default.FileDownload, null, onFilterDownloading),
             CommandPaletteAction("filter_seed", "View Seeding", "Show seeding torrents", Icons.Default.FileUpload, null, onFilterSeeding),
             CommandPaletteAction("settings", "Open Settings", "Configure bandwidth, storage and rules", Icons.Default.Settings, null, onSettingsClick),
-            CommandPaletteAction("community", "Community & Share", "Share NuTorrent & view swarm stats", Icons.Default.People, null, onCommunityClick),
+            CommandPaletteAction("community", "Community & Share", "Share HydraTorrent & view swarm stats", Icons.Default.People, null, onCommunityClick),
             CommandPaletteAction("clean_comp", "Clear Completed", "Remove finished torrents from queue", Icons.Default.DeleteSweep, null, onClearCompletedClick)
         )
     }

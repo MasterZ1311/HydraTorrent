@@ -145,7 +145,7 @@ fun NoTorrentsEmptyView(
     NuEmptyState(
         icon = Icons.Default.CloudDownload,
         title = "Your Download Queue is Clean",
-        subtitle = "NuTorrent transfers files directly from decentralized BitTorrent swarm peers without intermediaries.",
+        subtitle = "HydraTorrent transfers files directly from decentralized BitTorrent swarm peers without intermediaries.",
         primaryActionText = "Add File",
         onPrimaryAction = onAddTorrentFile,
         secondaryActionText = "Paste Magnet",

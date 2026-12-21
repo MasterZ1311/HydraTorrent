@@ -71,7 +71,7 @@ fun ReferralCommunityScreen(
     val primaryAccent = MaterialTheme.colorScheme.primary
     val successAccent = if (isLight) NuSuccessDark else NuSuccess
 
-    val shareText = "Download NuTorrent for Android — Fast, pure-Kotlin, ad-free BitTorrent client with direct swarm transfer! https://github.com/MasterZ1311/NuTorrent"
+    val shareText = "Download HydraTorrent for Android — Fast, pure-Kotlin, ad-free BitTorrent client with direct swarm transfer! https://github.com/MasterZ1311/NuTorrent"
 
     Scaffold(
         topBar = {
@@ -150,13 +150,13 @@ fun ReferralCommunityScreen(
                                     putExtra(Intent.EXTRA_TEXT, shareText)
                                     type = "text/plain"
                                 }
-                                val shareIntent = Intent.createChooser(sendIntent, "Share NuTorrent")
+                                val shareIntent = Intent.createChooser(sendIntent, "Share HydraTorrent")
                                 context.startActivity(shareIntent)
                             }
                         ) {
                             Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Share NuTorrent")
+                            Text("Share HydraTorrent")
                         }
 
                         OutlinedButton(
@@ -288,7 +288,7 @@ fun ReferralCommunityScreen(
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Text(
-                        text = "NuTorrent is built by open source contributors with zero ads, tracking, or accounts. Help keep it maintained by starring the repo or contributing code.",
+                        text = "HydraTorrent is built by open source contributors with zero ads, tracking, or accounts. Help keep it maintained by starring the repo or contributing code.",
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         lineHeight = 18.sp

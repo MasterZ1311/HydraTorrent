@@ -216,7 +216,7 @@ class TorrentDownloadService : Service() {
         try {
             if (wakeLock == null) {
                 val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
-                wakeLock = powerManager?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "NuTorrent:DownloadWakeLock")?.apply {
+                wakeLock = powerManager?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "HydraTorrent:DownloadWakeLock")?.apply {
                     setReferenceCounted(false)
                     acquire(24 * 60 * 60 * 1000L)
                 }
@@ -229,7 +229,7 @@ class TorrentDownloadService : Service() {
                     @Suppress("DEPRECATION")
                     WifiManager.WIFI_MODE_FULL
                 }
-                wifiLock = wifiManager?.createWifiLock(mode, "NuTorrent:DownloadWifiLock")?.apply {
+                wifiLock = wifiManager?.createWifiLock(mode, "HydraTorrent:DownloadWifiLock")?.apply {
                     setReferenceCounted(false)
                     acquire()
                 }
@@ -326,7 +326,7 @@ class TorrentDownloadService : Service() {
         createNotificationChannels()
         acquireWakeAndWifiLocks()
         val initialState = TransferNotificationState(
-            title = "NuTorrent",
+            title = "HydraTorrent",
             content = "Running background transfers...",
             progressPercent = 0,
             indeterminate = true,
@@ -537,7 +537,7 @@ class TorrentDownloadService : Service() {
                 .setContentText(item.name)
                 .setStyle(
                     NotificationCompat.BigTextStyle()
-                        .bigText("${item.name}\n${item.error?.userMessage ?: "Paused due to an error. Tap Retry or open NuTorrent to inspect."}")
+                        .bigText("${item.name}\n${item.error?.userMessage ?: "Paused due to an error. Tap Retry or open HydraTorrent to inspect."}")
                 )
                 .setSmallIcon(R.drawable.ic_notification)
                 .setColor(0xFFF43F5E.toInt())
@@ -724,7 +724,7 @@ class TorrentDownloadService : Service() {
             val currentState = NotificationFormatter.buildTransferState(app.torrentRepository.torrentsList.value)
                 ?: lastNotificationState
                 ?: TransferNotificationState(
-                    title = "NuTorrent",
+                    title = "HydraTorrent",
                     content = "Running background transfers...",
                     progressPercent = 0,
                     indeterminate = true,
@@ -855,7 +855,7 @@ class TorrentDownloadService : Service() {
             )
             val resumeHint = NotificationCompat.Builder(this, COMPLETED_CHANNEL_ID)
                 .setContentTitle("Background limit reached")
-                .setContentText("Android paused transfers after 6 hours. Tap to open NuTorrent and resume.")
+                .setContentText("Android paused transfers after 6 hours. Tap to open HydraTorrent and resume.")
                 .setSmallIcon(R.drawable.ic_notification)
                 .setAutoCancel(true)
                 .setContentIntent(openIntent)

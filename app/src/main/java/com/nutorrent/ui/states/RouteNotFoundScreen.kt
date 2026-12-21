@@ -72,7 +72,7 @@ fun RouteNotFoundScreen(
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
-            text = "The screen or resource you requested could not be located in NuTorrent. This may happen if a transfer was removed or an invalid deep link was provided.",
+            text = "The screen or resource you requested could not be located in HydraTorrent. This may happen if a transfer was removed or an invalid deep link was provided.",
             fontSize = 14.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,

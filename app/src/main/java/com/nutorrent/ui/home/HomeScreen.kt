@@ -487,7 +487,7 @@ fun HomeScreen(
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(
-                                    text = "NuTorrent",
+                                    text = "HydraTorrent",
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = (-0.5).sp,
                                     maxLines = 1,
@@ -1415,7 +1415,7 @@ fun HomeScreen(
                 badgeColor = com.nutorrent.ui.theme.NuError,
                 simpleHeadline = "Invalid Magnet Link",
                 simpleGlance = "The link you pasted is missing required swarm parameters or was truncated when copied.",
-                whatHappened = "NuTorrent could not extract the exact-topic hash (xt=urn:btih:) from the provided text. BitTorrent clients require this 40-character hex or 32-character Base32 string to find peers in the swarm.",
+                whatHappened = "HydraTorrent could not extract the exact-topic hash (xt=urn:btih:) from the provided text. BitTorrent clients require this 40-character hex or 32-character Base32 string to find peers in the swarm.",
                 whyItHappened = listOf(
                     "The link was only partially highlighted before copying.",
                     "The text is a regular webpage URL (http://) instead of a magnet: link.",
@@ -1437,7 +1437,7 @@ fun HomeScreen(
                     TroubleshootingStep(
                         stepNumber = 3,
                         title = "Open a .torrent file instead",
-                        description = "If the website offers a .torrent file, download it and open it in NuTorrent instead."
+                        description = "If the website offers a .torrent file, download it and open it in HydraTorrent instead."
                     )
                 ),
                 technicalDetails = "Pasted Input: $magnetInputText\nError: ${magnetParseError ?: "Unknown parsing error"}"
@@ -1583,7 +1583,7 @@ fun EmptyHomeState(
             )
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = "Welcome to NuTorrent",
+                text = "Welcome to HydraTorrent",
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface

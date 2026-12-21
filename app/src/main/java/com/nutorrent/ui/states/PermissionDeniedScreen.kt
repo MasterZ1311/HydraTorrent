@@ -59,7 +59,7 @@ import com.nutorrent.ui.theme.NuPrimary
 @Composable
 fun PermissionDeniedScreen(
     title: String = "Storage Permission Needed",
-    description: String = "NuTorrent requires storage access to write downloaded pieces, verify file integrity, and save your torrent files.",
+    description: String = "HydraTorrent requires storage access to write downloaded pieces, verify file integrity, and save your torrent files.",
     retryLabel: String = "Check Again",
     secondaryLabel: String? = null,
     onSecondaryClick: (() -> Unit)? = null,

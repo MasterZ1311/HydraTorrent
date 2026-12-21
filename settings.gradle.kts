@@ -19,5 +19,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "NuTorrent"
+rootProject.name = "HydraTorrent"
 include(":app")

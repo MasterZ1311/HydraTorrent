@@ -147,7 +147,7 @@ object CommunityTrackersSync {
     }
 
     @Volatile
-    var userAgent: String = "NuTorrent/1.0.4"
+    var userAgent: String = "HydraTorrent/1.0.5"
 
     /**
      * Fetches tracker list from a remote HTTP/HTTPS source with strict size and timeout bounds.

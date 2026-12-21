@@ -60,7 +60,7 @@ class NuTorrentApplication : Application() {
         // Persist fast-resume snapshots on disk under app-private filesDir so partial & complete
         // torrents resume instantly across process kills and device reboots.
         com.nutorrent.data.storage.FastResumeManager.setBaseDirectory(filesDir)
-        com.nutorrent.torrent.tracker.CommunityTrackersSync.userAgent = "NuTorrent/${BuildConfig.VERSION_NAME}"
+        com.nutorrent.torrent.tracker.CommunityTrackersSync.userAgent = "HydraTorrent/${BuildConfig.VERSION_NAME}"
 
         settingsRepository = SettingsRepository(this)
         torrentEngine = TorrentEngine(

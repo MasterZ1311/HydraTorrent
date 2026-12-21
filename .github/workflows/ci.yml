@@ -1,4 +1,4 @@
-name: NuTorrent CI
+name: HydraTorrent CI
 
 on:
   push:

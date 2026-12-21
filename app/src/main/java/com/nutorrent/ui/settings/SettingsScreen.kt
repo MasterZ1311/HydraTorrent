@@ -962,7 +962,7 @@ fun SettingsScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "• Swarm IP Broadcast: As required by the BitTorrent protocol, your IP address and listening port are shared with connected peers and trackers (including public fallback trackers for non-private torrents).\n• Community Tracker Sync: On launch, NuTorrent fetches public best-tracker lists over HTTPS from jsDelivr/GitHub (no device identifiers sent).\n• Transport Encryption: Peer connections are unencrypted TCP (no MSE/PE). Private torrents (BEP 27) are strictly isolated from DHT, PEX, LPD, and fallback trackers.\n• Ephemeral Peer IDs: A new random peer ID is generated on each session.",
+                        text = "• Swarm IP Broadcast: As required by the BitTorrent protocol, your IP address and listening port are shared with connected peers and trackers (including public fallback trackers for non-private torrents).\n• Community Tracker Sync: On launch, HydraTorrent fetches public best-tracker lists over HTTPS from jsDelivr/GitHub (no device identifiers sent).\n• Transport Encryption: Peer connections are unencrypted TCP (no MSE/PE). Private torrents (BEP 27) are strictly isolated from DHT, PEX, LPD, and fallback trackers.\n• Ephemeral Peer IDs: A new random peer ID is generated on each session.",
                         fontSize = 11.sp,
                         lineHeight = 16.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -981,7 +981,7 @@ fun SettingsScreen(
                 var copiedNotification by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
 
                 val diagText = buildString {
-                    appendLine("NuTorrent Diagnostics")
+                    appendLine("HydraTorrent Diagnostics")
                     appendLine("App Version: ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})")
                     appendLine("Android OS: Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})")
                     appendLine("Device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
@@ -1030,12 +1030,12 @@ fun SettingsScreen(
                     ) {
                         Image(
                             painter = painterResource(R.drawable.ic_app_logo),
-                            contentDescription = "NuTorrent Logo",
+                            contentDescription = "HydraTorrent Logo",
                             modifier = Modifier.size(48.dp)
                         )
                         Spacer(modifier = Modifier.width(16.dp))
                         Column {
-                            Text("NuTorrent", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                            Text("HydraTorrent", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                             Text(
                                 text = "Version ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
                                 fontSize = 12.sp,
