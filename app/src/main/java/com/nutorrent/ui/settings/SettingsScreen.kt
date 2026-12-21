@@ -555,16 +555,22 @@ fun SettingsScreen(
                 val notifManager = androidx.compose.runtime.remember(context) {
                     context.getSystemService(android.content.Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager
                 }
-                var isIgnoringBattery by androidx.compose.runtime.mutableStateOf(
-                    powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true
-                )
-                var areNotificationsEnabled by androidx.compose.runtime.mutableStateOf(
-                    androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
-                )
-                var channelImportance by androidx.compose.runtime.mutableStateOf(
-                    notifManager?.getNotificationChannel(com.nutorrent.service.TorrentDownloadService.CHANNEL_ID)?.importance
-                        ?: android.app.NotificationManager.IMPORTANCE_DEFAULT
-                )
+                var isIgnoringBattery by androidx.compose.runtime.remember {
+                    androidx.compose.runtime.mutableStateOf(
+                        powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true
+                    )
+                }
+                var areNotificationsEnabled by androidx.compose.runtime.remember {
+                    androidx.compose.runtime.mutableStateOf(
+                        androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
+                    )
+                }
+                var channelImportance by androidx.compose.runtime.remember {
+                    androidx.compose.runtime.mutableIntStateOf(
+                        notifManager?.getNotificationChannel(com.nutorrent.service.TorrentDownloadService.CHANNEL_ID)?.importance
+                            ?: android.app.NotificationManager.IMPORTANCE_DEFAULT
+                    )
+                }
                 val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
                 androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
                     val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->

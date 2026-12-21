@@ -91,7 +91,7 @@ fun RatioWarningBanner(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "Low Share Ratio (${String.format("%.2f", ratio)})",
+                            text = "Low Share Ratio (${String.format(java.util.Locale.US, "%.2f", ratio)})",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface

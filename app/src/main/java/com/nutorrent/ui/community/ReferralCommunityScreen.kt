@@ -254,7 +254,7 @@ fun ReferralCommunityScreen(
                             )
                         }
                         Text(
-                            text = String.format("%.2f", ratio),
+                            text = String.format(java.util.Locale.US, "%.2f", ratio),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (ratio >= 1.0) successAccent else MaterialTheme.colorScheme.onSurface
