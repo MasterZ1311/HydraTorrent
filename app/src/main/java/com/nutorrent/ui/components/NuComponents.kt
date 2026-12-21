@@ -188,7 +188,7 @@ fun PieceProgressBar(
     progress: Float,
     modifier: Modifier = Modifier,
     color: Color = NuPrimary,
-    trackColor: Color = MaterialTheme.colorScheme.surfaceVariant,
+    trackColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
     downloadSpeedBps: Long = 0L,
     isActive: Boolean = false,
     isFinished: Boolean = false

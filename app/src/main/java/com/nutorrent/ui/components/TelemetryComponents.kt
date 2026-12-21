@@ -532,7 +532,7 @@ fun ProgressRingGauge(
         animationSpec = spring(stiffness = Spring.StiffnessLow),
         label = "ringSweep"
     )
-    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+    val trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
     val primaryColor = MaterialTheme.colorScheme.primary
     val doneColor = if (isDark) NuSuccess else NuSuccessDark
     val activeColor = if (isFinished || clamped >= 1f) doneColor else primaryColor

@@ -1,6 +1,7 @@
 package com.nutorrent.ui.home
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -306,6 +307,16 @@ fun HomeScreen(
         mutableStateOf(appSettings?.preferredLayoutMode == "TABLE")
     }
 
+    BackHandler(enabled = isSelectionMode || isSearchActive) {
+        if (isSelectionMode) {
+            isSelectionMode = false
+            selectedIds = emptySet()
+        } else if (isSearchActive) {
+            isSearchActive = false
+            searchQuery = ""
+        }
+    }
+
     var isInitialLoading by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(300)
@@ -586,7 +597,10 @@ fun HomeScreen(
                             }
                         }
 
-                        IconButton(onClick = { isSearchActive = !isSearchActive }) {
+                        IconButton(onClick = {
+                            isSearchActive = !isSearchActive
+                            if (!isSearchActive) searchQuery = ""
+                        }) {
                             Icon(
                                 imageVector = if (isSearchActive) Icons.Default.Clear else Icons.Default.Search,
                                 contentDescription = "Search",

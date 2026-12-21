@@ -142,8 +142,12 @@ fun ReferralCommunityScreen(
 
                     Spacer(modifier = Modifier.height(18.dp))
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         Button(
+                            modifier = Modifier.weight(1f),
                             onClick = {
                                 val sendIntent = Intent().apply {
                                     action = Intent.ACTION_SEND
@@ -156,10 +160,11 @@ fun ReferralCommunityScreen(
                         ) {
                             Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Share HydraTorrent")
+                            Text("Share App", maxLines = 1, softWrap = false)
                         }
 
                         OutlinedButton(
+                            modifier = Modifier.weight(1f),
                             onClick = {
                                 clipboardManager.setText(AnnotatedString(shareText))
                                 Toast.makeText(context, "Share link copied to clipboard!", Toast.LENGTH_SHORT).show()
@@ -167,7 +172,7 @@ fun ReferralCommunityScreen(
                         ) {
                             Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Copy Link")
+                            Text("Copy Link", maxLines = 1, softWrap = false)
                         }
                     }
                 }

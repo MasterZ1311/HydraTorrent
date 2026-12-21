@@ -475,6 +475,7 @@ class TorrentDownloadService : Service() {
                 item.totalLength > 0L
             ) {
                 trackedErroredIds.remove(hex)
+                (application as? NuTorrentApplication)?.settingsRepository?.incrementCompletedCount()
                 postCompletionNotification(item)
             } else if (item.state == TorrentState.ERROR && trackedErroredIds.add(hex)) {
                 postErrorNotification(item)
