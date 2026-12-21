@@ -10,16 +10,16 @@
 </p>
 
 <p align="center">
-  <a href="release/nutorrent-release.apk"><img src="https://img.shields.io/badge/Version-v1.0.5_(JDK_25)-00D2FF?style=for-the-badge&logo=android&logoColor=black" alt="Version" /></a>
-  <img src="https://img.shields.io/badge/Architecture-Pure_Kotlin_NIO-10B981?style=for-the-badge&logo=kotlin&logoColor=white" alt="Pure Kotlin" />
-  <img src="https://img.shields.io/badge/UI-Jetpack_Compose-6366F1?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
+  <a href="https://github.com/MasterZ1311/HydraTorrent/actions"><img src="https://img.shields.io/badge/Version-v1.0.5_(build_8)-00D4FF?style=for-the-badge&logo=android&logoColor=black" alt="Version" /></a>
+  <img src="https://img.shields.io/badge/Toolchain-JDK_25_%7C_AGP_9.5.3-10E89A?style=for-the-badge&logo=gradle&logoColor=black" alt="JDK 25" />
+  <img src="https://img.shields.io/badge/UI-Jetpack_Compose-8B5CF6?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
   <img src="https://img.shields.io/badge/Tests-213%20Passed%20(46%20Suites)-00F5A0?style=for-the-badge" alt="Tests Passed" />
 </p>
 
 ---
 
 <p align="center">
-  <img src="docs/assets/hydratorrent-showcase.gif" alt="HydraTorrent Experience" width="100%" />
+  <img src="docs/assets/hydratorrent-showcase.gif" alt="HydraTorrent Showcase" width="100%" />
 </p>
 
 ---
@@ -27,88 +27,106 @@
 > *"Simplicity is not the lack of clutter, that's a consequence of simplicity. Simplicity somehow essentially describes the purpose and place of an object and product."*  
 > — **Jonathan Ive & Steve Jobs**
 
-Most Android torrent applications are clunky wrappers around decades-old native C++ libraries, weighed down by intrusive advertisements, background telemetry, and fragile JNI bridges. 
+Most Android torrent applications are clunky wrappers around decades-old native C++ libraries, weighed down by intrusive advertisements, background telemetry, and fragile JNI bridges.
 
 **HydraTorrent reimagines the BitTorrent client from the ground up.**
 
-Built from a blank canvas in 100% pure idiomatic Kotlin, HydraTorrent combines non-blocking Coroutines, NIO socket channels, and reactive Flow pipelines into an ultra-lean Android application. It pairs relentless engineering rigor with an Obsidian Electric / Cool Porcelain Jetpack Compose experience featuring live Bezier throughput sparklines, Material You dynamic color, OLED True Black mode, Quick Settings Tile, app shortcuts, and Android LRA haptics.
+Built from a blank canvas in 100% pure idiomatic Kotlin, HydraTorrent combines non-blocking Coroutines, NIO socket channels, and reactive Flow pipelines into an ultra-lean Android application (`3.08 MB` minified release APK on `v1.0.5`). It pairs relentless engineering rigor with the **three-headed Hydra monolith brand** and an **Obsidian Electric / Cool Porcelain** Jetpack Compose interface featuring live Bezier throughput sparklines, Material You dynamic color, OLED True Black mode, a Quick Settings Tile, static App Shortcuts, Predictive Back, rich `InboxStyle` notifications, and Android LRA haptics.
 
 ---
 
 ## ⚡ The Four Pillars
 
 ### 1. The Pure Kotlin Engine
-No JNI bridges. No memory leaks. No mysterious C-level segmentation faults. Every byte of the BitTorrent protocol stack—Bencode codecs, Mainline Kademlia DHT, UPnP IGD NAT traversal, wire framing, and multi-file storage mappers—is written from scratch in Kotlin.
+No JNI bridges. No memory leaks. No mysterious C-level segmentation faults. Every byte of the BitTorrent protocol stack — Bencode codecs, Mainline Kademlia DHT, UPnP IGD NAT traversal, wire framing, BEP 27 private torrent isolation, and multi-file SAF/storage mappers — is written from scratch in Kotlin.
 
-### 2. Kinetic Motion & 120Hz Fluidity
-Every interaction responds with purposeful visual poetry. Featuring the **`AnimatedNuLogo`** with counter-rotating dashed orbital rings and speed-reactive pulse glows, real-time speed gauges, 3D parallax cards, piece canvas bitfield visualizers, and seamless spring navigation.
+### 2. Obsidian Electric UI & Native Android Craft
+- **Brand Identity**: Custom three-headed Hydra crest across adaptive launcher icons, monochrome themed icons (`ic_launcher_monochrome.xml`), crisp `24dp` status-bar notification vectors (`ic_notification.xml`), Settings/Sidebar badges, and **`AnimatedNuLogo`** with counter-rotating dashed orbital rings.
+- **Live Telemetry & Themes**: `LiveThroughputHero` dual-series Bezier sparkline, tabular monospace speed readouts (`NuNumericStyle`), `ProgressRingGauge`, `FileCategoryIconTile`, `FloatingBottomDock`, **Obsidian Electric** dark mode, **Cool Porcelain** light mode, **OLED True Black**, and **Material You** dynamic color.
+- **OS Integrations**: `NuTorrentTileService` Quick Settings Tile, 4 static `shortcuts.xml` launcher shortcuts, Predictive Back, rich `InboxStyle` ongoing notification with `Open`/`Share` completion actions, and a dedicated `nutorrent_errors` alert channel.
 
 ### 3. Sensory Immersion: Sound & Touch
-HydraTorrent doesn't just display data; it speaks to your senses. Android LRA haptic primitive compositions (`NuHaptics`) provide crisp mechanical tactile confirmation on every tap, pause, start, and completion milestone, while synthesized audio cues (`NuSoundFeedback`) gently announce transfers starting and completing without relying on external media files.
+Android LRA haptic primitive compositions (`VibrationEffect.Composition` via `NuHaptics`) provide crisp mechanical tactile confirmation on taps, pauses, starts, and completion milestones (with an interactive Haptic Feel Lab in Settings), while synthesized audio cues (`NuSoundFeedback`) gently announce transfer events without bundled media files.
 
 ### 4. Zero Compromises on Privacy
-No advertising SDKs. No Firebase analytics. No user tracking. Peer IDs are randomized per session, and filesystem writes are strictly sandboxed under modern Android Scoped Storage architecture. *(Note: peer connections use unencrypted TCP — no MSE/PE.)*
+No advertising SDKs. No Firebase analytics. No user tracking. Ephemeral peer IDs are randomized per session, and filesystem writes are sandboxed under modern Android Scoped Storage.
+- **Community Tracker Sync**: On launch, HydraTorrent fetches public best-tracker lists over HTTPS from jsDelivr/GitHub with no device identifiers sent.
+- **Transport Encryption**: Peer connections use unencrypted TCP (no MSE/PE). Private torrents (**BEP 27**) are strictly isolated from DHT, PEX, LPD, and fallback/community trackers.
 
 ---
 
-## 📦 Instant Download
+## 📦 Downloads & Builds
 
-Get the official release build directly from the repository:
+| Build | Version | Size | Format | Link |
+|:---|:---|:---|:---|:---|
+| **CI Release / Debug Artifacts** | **`v1.0.5` (build 8)** | **3.08 MB** minified APK | APK / AAB | [⬇️ **Latest HydraTorrent CI Run**](https://github.com/MasterZ1311/HydraTorrent/actions/workflows/ci.yml) |
+| **Legacy Signed Release APK** | `v1.0.4` (build 7) | 2.86 MB | Signed APK | [`release/nutorrent-release.apk`](release/nutorrent-release.apk?raw=true) |
+| **Legacy Debug Universal APK** | `v1.0.4` (build 7) | 18.4 MB | Debug APK | [`release/nutorrent-debug.apk`](release/nutorrent-debug.apk?raw=true) |
+| **Legacy Google Play AAB** | `v1.0.4` (build 7) | 5.28 MB | AAB | [`release/nutorrent-1.0.4.aab`](release/nutorrent-1.0.4.aab) |
 
-| Build | Package Size | Format | Direct Link |
-|:---|:---|:---|:---|
-| **Production Release** | **2.86 MB** | Optimized Signed APK | [⬇️ **Download `nutorrent-release.apk`**](release/nutorrent-release.apk?raw=true) |
-| **Debug Universal** | 18.4 MB | Full Debug APK | [⬇️ **Download `nutorrent-debug.apk`**](release/nutorrent-debug.apk?raw=true) |
-| **Google Play AAB** | 5.28 MB | Android App Bundle | [`release/nutorrent-1.0.4.aab`](release/nutorrent-1.0.4.aab) |
+> **Note:** The files inside `release/` are preserved `v1.0.4` keystore-signed artifacts. For `v1.0.5`, download the latest CI build artifacts or build and sign locally with your upload keystore.
 
 ---
 
 ## 💎 BitTorrent Enhancement Proposals (BEP) Matrix
 
-HydraTorrent strictly adheres to the official BitTorrent Enhancement standards to guarantee flawless interoperability with desktop swarms worldwide (qBittorrent, Transmission, libtorrent, Deluge).
+HydraTorrent adheres to official BitTorrent Enhancement standards for interoperability with desktop swarms worldwide (qBittorrent, Transmission, libtorrent, Deluge).
 
 | BEP | Specification | Component Engine | Capability |
 |:---|:---|:---|:---|
-| **BEP 3** | Core Protocol Specification | `PeerWireCodec`, `IncomingPeerServer` | Framing, handshakes, 16 KiB block pipeline, inbound TCP listener (`6881-6889`) |
+| **BEP 3** | Core Protocol Specification | `PeerWireCodec`, `IncomingPeerServer` | Framing, handshakes, 16 KiB block pipeline, inbound TCP listener (`6881-6889`), `Cancel` broadcasts |
 | **BEP 5** | Mainline DHT (Kademlia) | `DhtNode`, `DhtRoutingTable` | Distributed node discovery, 160-bit XOR distance metric, k-bucket maintenance |
-| **BEP 6** | Fast Extension | `PieceManager`, `PeerConnection` | Choke-state piece retrieval (`AllowedFast`, `SuggestPiece`, `HaveAll`, `HaveNone`) |
-| **BEP 9** | Metadata Transfer Protocol | `MagnetMetadataFetcher`, `MetadataExchange` | Sub-second magnet resolution via `ut_metadata` piece assembly |
-| **BEP 10** | Extension Protocol | `ExtensionHandshake`, `PeerWireCodec` | Extensible payload framing and dynamic dictionary negotiation (`ut_metadata`, `ut_pex`) |
-| **BEP 11** | Peer Exchange (PEX) | `PexMessage`, `PeerConnectionManager` | Swarm expansion through peer-to-peer endpoint exchange |
-| **BEP 12** | Multitracker Extension | `MetainfoParser`, `TorrentSession` | Multi-tier announce URI grouping and automatic tracker failover cycles |
-| **BEP 14** | Local Peer Discovery (LPD) | `LpdSubsystem` | Multicast UDP beacon (`239.192.152.143:6771`) for gigabit LAN transfers |
-| **BEP 15** | UDP Tracker Protocol | `UdpTrackerClient` | High-efficiency binary packet exchange, transaction tokens, and caching |
-| **BEP 20** | Peer ID Conventions | `PeerIdGenerator` | Azureus-style client identification (`-NU1000-` + 12 secure random bytes) |
-| **BEP 23** | Compact Tracker Responses | `HttpTrackerClient`, `UdpTrackerClient` | Compact 6-byte binary IPv4 peer list serialization |
+| **BEP 6** | Fast Extension | `PieceManager`, `PeerConnection` | Choke-state piece retrieval (`AllowedFast`, `SuggestPiece`, `HaveAll`, `HaveNone`, `RejectRequest`) |
+| **BEP 9** | Metadata Transfer Protocol | `MagnetMetadataFetcher`, `MetadataExchange` | Magnet resolution via `ut_metadata` piece assembly & serving |
+| **BEP 10** | Extension Protocol | `ExtensionHandshake`, `PeerWireCodec` | Dynamic dictionary negotiation (`ut_metadata`, `ut_pex`) |
+| **BEP 11** | Peer Exchange (PEX) | `PexMessage`, `PeerConnectionManager` | Swarm expansion via IPv4/IPv6 peer exchange |
+| **BEP 12** | Multitracker Extension | `MetainfoParser`, `TorrentSession` | Multi-tier announce URI grouping, bounded parallelism & backoff |
+| **BEP 14** | Local Peer Discovery (LPD) | `LpdSubsystem` | Multicast UDP beacon (`239.192.152.143:6771`) for LAN transfers |
+| **BEP 15** | UDP Tracker Protocol | `UdpTrackerClient` | Binary packet exchange, transaction tokens, exponential backoff |
+| **BEP 20** | Peer ID Conventions | `PeerIdGenerator` | Azureus-style client ID (`-NU1000-` + 12 secure random bytes) |
+| **BEP 23** | Compact Tracker Responses | `HttpTrackerClient`, `UdpTrackerClient` | Compact 6-byte IPv4 & 18-byte IPv6 (`peers6`) peer list decoding |
+| **BEP 27** | Private Torrents | `TorrentSession`, `PeerConnectionManager` | Strict isolation from DHT, PEX, LPD, and fallback/community trackers |
 
 ---
 
 ## 🏛️ Clean Architecture
 
-HydraTorrent enforces strict architectural boundaries, decoupling the network engine from persistence and presentation.
+HydraTorrent keeps the existing Kotlin package (`com.nutorrent`) and Room database (`nutorrent.db`) to preserve seamless app upgrades and Google Play Store listing compatibility.
 
 ```
 com.nutorrent
 │
 ├── core                  # Domain models, device sensors (Battery/Network), haptics & audio
-├── data                  # Room SQLite database (Schema v6), storage engines & fast-resume
-├── torrent               # Pure Kotlin BitTorrent protocol, DHT, UPnP, PEX & piece scheduling
-├── service               # Android Foreground Service for persistent high-throughput transfers
-└── ui                    # Jetpack Compose screens, motion widgets & Material 3 theming
+├── data                  # Room SQLite database (Schema v6), storage engines (File + SAF) & BoundaryPartStore
+├── torrent               # Pure Kotlin BitTorrent protocol, DHT, UPnP, PEX, LPD & piece scheduling
+├── service               # Foreground Service (dataSync), Quick Settings Tile & rich notifications
+└── ui                    # Jetpack Compose screens, telemetry widgets, Hydra branding & Material 3 themes
 ```
 
-### Protocol & Engine Innovations
-- **Inbound Peer Connectivity**: Listens on ports `6881-6889` and demultiplexes incoming peer handshakes in real time.
-- **UPnP IGD Auto-Forwarding**: Discovers residential routers via SSDP multicast and issues SOAP port-mapping requests automatically.
-- **Dual Piece Scheduling**: Seamlessly switch between **Rarest-First** (for swarm health and maximum speed) and **Sequential Mode** (for real-time audio and video streaming).
-- **Hierarchical Boundary Mapping**: Byte-level offset projection across multi-file torrents backed by direct pointer indexing and a strict **15 MB disk exhaustion safety buffer**.
-- **Path Sandboxing**: Canonical path validation prevents directory traversal vectors (e.g. `../../etc/shadow`).
+### Engine & Storage Innovations
+- **Inbound Peer Connectivity**: Listens on ports `6881-6889` and demultiplexes incoming handshakes by `info_hash`.
+- **UPnP IGD Auto-Forwarding**: Discovers residential routers via SSDP multicast and manages SOAP port mappings automatically.
+- **Dual Piece Scheduling & Async Verification**: Switch between **Rarest-First** and **Sequential Mode** with off-lock SHA-1 piece verification.
+- **Partial File Selection & SAF Storage**: Full `selectedFileIndices` and magnet `so=` support backed by `BoundaryPartStore` across both `FileTorrentStorage` and `DocumentFileTorrentStorage`.
+- **Safety Boundaries**: Strict **15 MB disk exhaustion safety buffer** and canonical path validation blocking directory traversal vectors.
+
+---
+
+## 📚 Documentation
+
+| Document | Contents |
+|:---|:---|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Layer boundaries, engine/session lifecycles, Room v6 schema, concurrency model |
+| [docs/PROTOCOL.md](docs/PROTOCOL.md) | Implemented BEPs (`3–27`), wire framing, handshakes, DHT, UDP trackers, NAT traversal |
+| [docs/MAGNET_AND_DHT.md](docs/MAGNET_AND_DHT.md) | Magnet URI parsing, `ut_metadata` pipeline, Kademlia DHT, BEP 27 isolation |
+| [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md) | JDK 25 / Gradle 9.7.1 build setup, project tree, test suites, migrations, OS integrations |
+| [docs/SECURITY.md](docs/SECURITY.md) | Threat model, path sanitization, parser limits, `FileProvider` rules, privacy transparency |
+| [PRIVACY_POLICY.md](PRIVACY_POLICY.md) | Play Store privacy policy (zero tracking, community tracker sync, unencrypted TCP disclosure) |
+| [CHANGELOG.md](CHANGELOG.md) | Version-by-version release history |
 
 ---
 
 ## 🔬 Built with Perfection
-
-HydraTorrent is verified against a rigorous automated test harness:
 
 ```bash
 ./gradlew testDebugUnitTest
@@ -119,33 +137,24 @@ HydraTorrent is verified against a rigorous automated test harness:
 BUILD SUCCESSFUL — 213 tests passed across 46 test suites (0 failures)
 ```
 
-- ✅ Bencode encoder and decoder with 32-level recursion safety guards.
-- ✅ Kademlia DHT routing table 160-bit XOR metric correctness and node bucket splits.
-- ✅ BEP 9 metadata exchange piece validation and SHA-1 info-hash verification.
-- ✅ BEP 6 Fast Extension message handling (`AllowedFast`, `RejectRequest`).
-- ✅ Multi-tier tracker retry sequences, UDP binary protocol handshakes, and timeout backoffs.
-- ✅ Multi-file contiguous byte offset calculation and boundary crossing.
-- ✅ Room schema migration pipeline (v1 → v2 → v3 → v4 → v5 → v6).
-- ✅ Live local peer loopback streaming simulation under simulated network choke conditions.
-
 ---
 
 ## 🛠️ Building from Source
 
 ### Prerequisites
-- JDK 25
-- Android SDK (compileSdk 37.2, targetSdk 36)
-- Gradle 9.7.1 / AGP 9.5.3
+- **JDK 25**
+- **Android SDK** (`compileSdk 37.2`, `targetSdk 36`, `minSdk 26`)
+- **Gradle 9.7.1 / AGP 9.5.3 / Kotlin 2.3.20 / KSP 2.3.16**
 
 ```bash
 # Clone the repository
 git clone https://github.com/MasterZ1311/HydraTorrent.git
-cd NuTorrent
+cd HydraTorrent
 
-# Build the Release APK
+# Build the minified Release APK (debug-signed for local testing)
 ./gradlew assembleRelease -PallowDebugSigningForRelease
 
-# Or build the Debug APK
+# Build the Debug APK
 ./gradlew assembleDebug
 
 # Run all 213 unit tests and Android Lint
@@ -156,9 +165,9 @@ cd NuTorrent
 
 ## 📜 Privacy & Philosophy
 
-- **No Data Harvesting**: We don't want your data. We have nowhere to store it. There are no tracking scripts, no advertisements, and no analytics libraries.
-- **Open Standards**: BitTorrent is an open protocol. We believe in transparent peer-to-peer distribution for Linux distributions, scientific datasets, and lawful public media.
-- **Craftsmanship**: We build software that respects your device, your battery, your bandwidth, and your intelligence.
+- **No Data Harvesting**: No tracking scripts, no advertisements, and no analytics libraries.
+- **Open Standards**: Transparent peer-to-peer distribution for Linux distributions, scientific datasets, and lawful user-owned media.
+- **Craftsmanship**: Respects your device, your battery, your bandwidth, and your intelligence.
 
 ---
 

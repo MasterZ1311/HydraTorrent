@@ -1,14 +1,15 @@
-# BitTorrent Protocol Specification — NuTorrent
+# BitTorrent Protocol Specification — HydraTorrent
 
-**Client Identifier:** `-NU1000-` (Azureus-style)  
-**Specification Version:** v1.0 Production  
+**App Name:** HydraTorrent (Android package `com.nutorrent`)  
+**Client Identifier:** `-NU1000-` (Azureus-style; BEP 10 `v`: `HydraTorrent 1.0.5`)  
+**Specification Version:** v1.0.5 (build 8)  
 **Package:** `com.nutorrent.torrent.*`  
 
 ---
 
 ## 1. Executive Summary
 
-`NuTorrent` is a native Android BitTorrent client that fully implements the BitTorrent v1 core specification alongside key BitTorrent Enhancement Proposals (BEPs). This document details all supported BEPs, message packet formats, handshake sequences, state machines, and wire codecs implemented within the engine.
+**HydraTorrent** is a native Android BitTorrent client that implements the BitTorrent v1 core specification alongside key BitTorrent Enhancement Proposals (BEPs). This document details all supported BEPs, message packet formats, handshake sequences, state machines, and wire codecs implemented within the engine.
 
 ---
 
@@ -26,7 +27,8 @@
 | **BEP 14** | Local Peer Discovery (LPD) | `LpdSubsystem` (`239.192.152.143:6771` UDP Multicast) | **Supported** |
 | **BEP 15** | UDP Tracker Protocol | `UdpTrackerClient` | **Supported** |
 | **BEP 20** | Peer ID Conventions | `PeerIdGenerator` (`-NU1000-` Azureus convention) | **Supported** |
-| **BEP 23** | Compact Tracker Responses | `HttpTrackerClient`, `UdpTrackerClient` (Binary 6-byte IPv4) | **Supported** |
+| **BEP 23** | Compact Tracker Responses | `HttpTrackerClient`, `UdpTrackerClient` (Binary 6-byte IPv4 & 18-byte IPv6 `peers6`) | **Supported** |
+| **BEP 27** | Private Torrents | `TorrentSession`, `PeerConnectionManager` (Strict DHT/PEX/LPD/fallback isolation) | **Supported** |
 
 ---
 
@@ -44,7 +46,7 @@ Bencode is the serialization format used for `.torrent` metainfo files, tracker 
   - Maximum recursion nesting depth: **32 levels** (prevents `StackOverflowError`).
   - Maximum string allocation limit: **64 MiB**.
   - Strict validation: leading zeroes (`i03e`), negative zero (`i-0e`), empty integer strings (`ie`), and integer overflow trigger `BencodeException`.
-- **Implementation**: [`BencodeDecoder.kt`](file:///e:/Github/Torrent/app/src/main/java/com/nutorrent/torrent/bencode/BencodeDecoder.kt), [`BencodeEncoder.kt`](file:///e:/Github/Torrent/app/src/main/java/com/nutorrent/torrent/bencode/BencodeEncoder.kt).
+- **Implementation**: [`BencodeDecoder.kt`](../app/src/main/java/com/nutorrent/torrent/bencode/BencodeDecoder.kt), [`BencodeEncoder.kt`](../app/src/main/java/com/nutorrent/torrent/bencode/BencodeEncoder.kt).
 
 ### 3.2 Info Hash Extraction
 - Info hashes are 20-byte SHA-1 digests of the bencoded `info` dictionary.
@@ -273,5 +275,16 @@ UDP trackers avoid HTTP overhead and connection handshakes using binary datagram
   - The torrent is badged as `"Completed • Seeding"` in the user interface.
   - It automatically populates the **Completed** category filter.
   - 1-tap "Open File" and "Share" actions are unlocked via Android `FileProvider`, allowing immediate media playback or file export while the client continues seeding in the background.
+
+---
+
+## 13. BEP 27 — Private Torrents & Transport Note
+
+- When a torrent's `info` dictionary sets `private = 1` (`isPrivate = true`), HydraTorrent strictly disables:
+  - Mainline DHT (`get_peers` / `announce_peer`)
+  - Peer Exchange (PEX handshake negotiation & gossip)
+  - Local Peer Discovery (LPD multicast beacons)
+  - Public fallback & `CommunityTrackersSync` tracker lists
+- Peer connections currently use **unencrypted TCP** (MSE/PE protocol obfuscation is not implemented).
 
 

@@ -1,14 +1,15 @@
-# Architecture Specification — NuTorrent
+# Architecture Specification — HydraTorrent
 
+**App Name:** HydraTorrent (Android package `com.nutorrent`)  
 **Client Identifier:** `-NU1000-`  
-**Specification Version:** v1.0 Production  
+**Specification Version:** v1.0.5 (build 8)  
 **Package:** `com.nutorrent.*`  
 
 ---
 
 ## 1. System Overview
 
-`NuTorrent` is engineered under strict Clean Architecture principles, decoupling low-level networking, BitTorrent protocol codecs, storage access, background service coordination, and reactive Material 3 UI. Concurrency is managed deterministically with Kotlin Coroutines, asynchronous Flows (`StateFlow`, `ChannelFlow`), and lockless atomic primitives.
+**HydraTorrent** is engineered under strict Clean Architecture principles, decoupling low-level networking, BitTorrent protocol codecs, storage access, background service coordination, and reactive Material 3 UI. Concurrency is managed deterministically with Kotlin Coroutines, asynchronous Flows (`StateFlow`, `ChannelFlow`), and lockless atomic primitives.
 
 ```
 ┌───────────────────────────────────────────────────────────────────────────┐
@@ -20,7 +21,7 @@
                                       │ User Intents / StateFlow Subscriptions
 ┌─────────────────────────────────────▼─────────────────────────────────────┐
 │                          Application & Data Layer                         │
-│   TorrentRepository  •  SettingsRepository  •  NuTorrentDatabase (Room v4)    │
+│   TorrentRepository  •  SettingsRepository  •  NuTorrentDatabase (Room v6)    │
 │   NetworkConnectivityObserver  •  BatteryMonitor  •  DownloadScheduler    │
 │   FileOpener (FileProvider integration for media/file execution & sharing)│
 └─────────────────────────────────────┬─────────────────────────────────────┘
@@ -75,20 +76,23 @@
 
 ### 2.2 Application & Data Layer (`com.nutorrent.data.*`)
 - **Room Database (`NuTorrentDatabase.kt`)**:
-  - Entity schema version: **v4**.
-  - `TorrentEntity`: Persists info-hash, name, size, piece length, raw metainfo bytes, destination path, state, magnet flag, category, and sequential setting.
+  - Entity schema version: **v6** (`nutorrent.db`).
+  - `TorrentEntity`: Persists info-hash, name, size, piece length, raw metainfo bytes, destination path, state, magnet flag, category, sequential setting, last error, completed pieces, verified bytes, and completion flag.
   - `TorrentFileEntity`: Per-file relative path, length, and priority settings.
   - `TrackerEntity`: Per-torrent announce URLs and tier ordering.
   - Non-destructive automated migrations:
-    - `MIGRATION_1_2`: Added magnet support, uploaded byte counters, and file priorities.
+    - `MIGRATION_1_2`: Added magnet support, uploaded byte counters, `priority`, and `selectedFiles`.
     - `MIGRATION_2_3`: Added `sequentialDownload` column.
     - `MIGRATION_3_4`: Added `category` column.
+    - `MIGRATION_4_5`: Added `lastError` column.
+    - `MIGRATION_5_6`: Added `completedPieces`, `verifiedBytes`, and `isCompleted` columns.
 - **Repository Pattern (`TorrentRepository.kt`)**:
   - Single source of truth unifying Room database entities and live `TorrentEngine` sessions.
   - Combines database updates, session progress flows, and metadata fetcher states into a unified `Flow<List<TorrentUiModel>>`.
   - Handles addition of `.torrent` files and `magnet:` links, state transitions (pause, resume, force recheck, queue move, delete).
 
-### 2.3 Storage Engine (`com.nutorrent.data.storage.FileTorrentStorage`)
+### 2.3 Storage Engine (`com.nutorrent.data.storage.*`)
+- **Dual Backends**: `FileTorrentStorage` (direct filesystem) and `DocumentFileTorrentStorage` (Android SAF `content://` trees), paired with `BoundaryPartStore` so boundary pieces spanning deselected files verify and seed accurately without writing unwanted files.
 - **Multi-File Byte Boundary Mapping**:
   - Maps global torrent byte offsets `[offset, offset + length)` across multiple discrete target files.
   - Automatically calculates which files are touched by any given piece or block slice.
@@ -144,9 +148,9 @@ Each active torrent is managed by an isolated `TorrentSession`:
 - **`SpeedCalculator`**: Sliding-window bitrate calculator producing smoothed download/upload speeds and accurate ETA estimates.
 
 ### 2.6 Background Service & Hardware Observers
-- **`TorrentDownloadService`**:
-  - Android Foreground Service (`dataSync` type).
-  - Displays real-time aggregated swarm statistics in the notification drawer.
+- **`TorrentDownloadService` & `NuTorrentTileService`**:
+  - Android Foreground Service (`dataSync` type, `stopWithTask="false"`) with `InboxStyle` ongoing progress, `Open`/`Share` completion actions, dedicated `nutorrent_errors` alert channel, swipe-repost protection, and Android 15 `onTimeout` handling.
+  - `NuTorrentTileService` exposes a 1-tap Quick Settings Tile alongside 4 static `shortcuts.xml` launcher shortcuts and Predictive Back support.
   - Exposes interactive notification actions (`ACTION_PAUSE_ALL`, `ACTION_RESUME_ALL`, `ACTION_STOP`).
 - **`NetworkConnectivityObserver`**:
   - Listens to Android `ConnectivityManager` callbacks.
@@ -160,7 +164,7 @@ Each active torrent is managed by an isolated `TorrentSession`:
 ### 2.7 OS Integration, Storage Access & Scoped Storage
 - **`FileProvider` Sandboxing**:
   - Declared in `AndroidManifest.xml` with authority `${applicationId}.fileprovider` and path configuration `res/xml/file_paths.xml`.
-  - Maps app-specific external storage (`/Android/data/com.nutorrent/files/Downloads/`) and user-selected external storage roots.
+  - Maps app-specific external storage (`/Android/data/com.nutorrent/files/NuTorrent/`), `files/`, `external-cache`, public `Download`, and `NuTorrent` roots declared in `res/xml/file_paths.xml`.
   - Generates secure content URIs (`content://...`) and attaches `FLAG_GRANT_READ_URI_PERMISSION`, completely overcoming Android 11+ (API 30+) Scoped Storage restrictions for external media players (VLC, MX Player, Google Photos).
 - **Multi-File & Folder Viewing**:
   - Provides 1-tap "Open File" for single-file and primary media files in multi-file torrents.

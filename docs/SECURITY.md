@@ -1,13 +1,14 @@
-# Security & Trust Boundaries — NuTorrent
+# Security & Trust Boundaries — HydraTorrent
 
-**Specification Version:** v1.0 Production  
+**App Name:** HydraTorrent (Android package `com.nutorrent`)  
+**Specification Version:** v1.0.5  
 **Package:** `com.nutorrent.*`  
 
 ---
 
 ## 1. Threat Model & Untrusted Inputs
 
-In peer-to-peer BitTorrent networks, remote peers, trackers, and external `.torrent` metainfo files must be considered fundamentally untrusted and potentially adversarial. `NuTorrent` employs defensive programming practices across all subsystems to protect device security, filesystem integrity, network bandwidth, and user privacy.
+In peer-to-peer BitTorrent networks, remote peers, trackers, and external `.torrent` metainfo files must be considered fundamentally untrusted and potentially adversarial. **HydraTorrent** employs defensive programming practices across all subsystems to protect device security, filesystem integrity, network bandwidth, and user privacy.
 
 ---
 
@@ -75,14 +76,17 @@ During magnet link downloads, metadata pieces received via `ut_metadata` are ass
 
 ---
 
-## 6. Privacy & Device Anonymity
+## 6. Privacy & Transport Transparency
 
-`NuTorrent` is built for user privacy and minimal digital footprint:
+**HydraTorrent** is built for user privacy and minimal digital footprint:
 
 - **Ephemeral Cryptographic Peer IDs**: Peer identifiers follow the Azureus style (`-NU1000-`) followed by 12 cryptographically random alphanumeric characters generated with Java `SecureRandom`. Peer IDs are regenerated per app run and contain no IMEI, Android ID, MAC address, serial number, or device identifiers.
-- **Zero Third-Party SDKs & Telemetry**: The app contains zero analytics SDKs (no Google Analytics, Firebase Analytics, Mixpanel), zero advertising libraries, and zero cloud crash reporters.
+- **Zero Third-Party Analytics & Ad SDKs**: The app contains zero analytics SDKs (no Google Analytics, Firebase Analytics, Mixpanel), zero advertising libraries, and zero cloud crash reporters.
+- **Community Tracker Sync**: On launch, `CommunityTrackersSync` fetches public best-tracker lists over HTTPS from jsDelivr/GitHub with no device identifiers sent (`User-Agent: HydraTorrent/<version>`).
+- **Transport Encryption Disclosure**: Peer wire connections currently use **unencrypted TCP (no MSE/PE)**.
+- **BEP 27 Private Torrent Isolation**: Torrents flagged `isPrivate = true` are strictly isolated from DHT, PEX (handshake & gossip), LPD, and fallback/community trackers.
 - **Local-Only Persistence**: All torrent state, logs, and settings are stored locally on the device in Room SQLite (`nutorrent.db`) and Android `SharedPreferences`. No user data is ever transmitted to remote telemetry servers.
-- **Transparent P2P Architecture**: Because BitTorrent inherently exposes client IP addresses to swarm peers and trackers, `NuTorrent` does not claim false "anonymous torrenting" and encourages lawful, transparent peer-to-peer usage.
+- **Transparent P2P Architecture**: Because BitTorrent inherently exposes client IP addresses to swarm peers and trackers, HydraTorrent does not claim false "anonymous torrenting" and encourages lawful, transparent peer-to-peer usage.
 
 ---
 
@@ -93,9 +97,11 @@ On modern Android versions (Android 11+ / API 30+), Scoped Storage restricts dir
 ### 7.1 Sandboxed URI Delegation
 - All file opening and sharing flows utilize `androidx.core.content.FileProvider` under authority `${applicationId}.fileprovider`.
 - Permitted directories are explicitly declared in `res/xml/file_paths.xml`:
-  - `<external-files-path path="Downloads" ... />` for standard app download trees.
-  - `<external-path path="." ... />` for user-selected SAF root folders.
-- Internal private directories (databases, shared preferences, secure caches) are strictly excluded from the provider configuration, preventing third-party access to app state.
+  - `<external-files-path name="external_files" path="." />` for app-specific external download storage (default `NuTorrent` subfolder).
+  - `<files-path name="internal_files" path="." />` for app `files/` content.
+  - `<external-cache-path name="external_cache" path="." />` for external cache artifacts.
+  - `<external-path name="public_downloads" path="Download" />` and `<external-path name="nutorrent_folder" path="NuTorrent" />` for public download directories.
+- Room databases (`/databases/`) and `SharedPreferences` (`/shared_prefs/`) live outside those mapped subdirectories and are not exposed by `FileProvider`.
 
 ### 7.2 Read-Only Intent Permission Grants
 - External viewers (video players, document readers, audio players) are granted transient, read-only permissions via `Intent.FLAG_GRANT_READ_URI_PERMISSION`.

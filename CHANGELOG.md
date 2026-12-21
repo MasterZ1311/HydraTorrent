@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.0.5 (versionCode 8)
+
+### Rebrand & Visual Identity
+- **HydraTorrent Rebrand**: Renamed all user-visible branding, app labels, Quick Settings tile, notification defaults, HTTP `User-Agent` strings, UPnP port mapping description, BEP 10 client version (`HydraTorrent 1.0.5`), docs, tests, and CI workflow (`HydraTorrent CI`) to **HydraTorrent**. Preserved `applicationId = "com.nutorrent"`, Kotlin package `com.nutorrent`, Room DB (`nutorrent.db`), prefs, and the on-disk `"NuTorrent"` directory name for seamless upgrades.
+- **Moved Repository URL**: Updated `origin`, `README.md`, `PRIVACY_POLICY.md`, and `ReferralCommunityScreen` links to `https://github.com/MasterZ1311/HydraTorrent`.
+- **New Three-Headed Hydra Logo**: Replaced all launcher mipmaps (`mdpi`–`xxxhdpi`), adaptive foreground (`66dp` safe zone), `#000000` adaptive background, `ic_app_logo.png` (`512×512`), `docs/assets/logo-512.png`, and vectorized `evenOdd` monochrome (`ic_launcher_monochrome.xml`) and `24dp` notification (`ic_notification.xml`) icons (replacing the old Greek Nu vectors).
+- **Showcase GIF**: Replaced `docs/assets/nutorrent-showcase.gif` with a reworked `840×473` Obsidian Electric showcase GIF (`docs/assets/hydratorrent-showcase.gif`) built via HyperFrames.
+
+### UI/UX Elevation & Native Android OS Features
+- **Design System**: Introduced **Obsidian Electric** dark, **Cool Porcelain** light, **OLED True Black**, and **Material You** dynamic color palettes, `LiveThroughputHero` dual-series Bezier sparkline, `FileCategoryIconTile`, `ProgressRingGauge`, `FloatingBottomDock`, `AtmosphericGlowBackdrop`, `springPressScale`, and `NuNumericStyle` tabular monospace numerals.
+- **Android OS Integrations**: Added `VibrationEffect.Composition` LRA haptics (plus interactive Haptic Feel Lab in Settings), `NuTorrentTileService` Quick Settings Tile, 4 static `shortcuts.xml` launcher shortcuts, Predictive Back support, rich `InboxStyle` ongoing notifications with `Open`/`Share` completion actions, and the `nutorrent_errors` alert channel.
+
+### Toolchain Upgrade & Verification
+- **JDK 25 Toolchain**: Upgraded to JDK 25, Gradle `9.7.1`, AGP `9.5.3` (built-in Kotlin), Kotlin Compose `2.3.20`, KSP `2.3.16`, Room `2.8.5`, Compose BOM `2026.12.00`, Coroutines `1.11.0`, `compileSdk 37.2`, and `targetSdk 36`.
+- **GitHub Actions CI**: Upgraded workflow actions (`checkout@v7`, `setup-java@v6` JDK 25, `setup-gradle@v6`, `upload-artifact@v7`); verified green with `213` passing unit tests across `46` suites, `0` lint errors, and a `3.08 MB` minified release APK.
+
 ## v1.0.4 (versionCode 7)
 
 ### Reliability & Protocol Fixes

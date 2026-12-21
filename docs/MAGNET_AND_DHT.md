@@ -1,14 +1,15 @@
-# Magnet Links & DHT Architecture — NuTorrent
+# Magnet Links & DHT Architecture — HydraTorrent
 
+**App Name:** HydraTorrent (Android package `com.nutorrent`)  
 **Client Identifier:** `-NU1000-`  
-**Specification Version:** v1.0 Production  
+**Specification Version:** v1.0.5  
 **Package:** `com.nutorrent.torrent.metadata`, `com.nutorrent.torrent.dht`  
 
 ---
 
 ## 1. Overview
 
-Magnet links are URIs containing a cryptographic info-hash rather than full torrent metainfo files. Because a magnet link lacks file lists, piece sizes, and piece hashes, `NuTorrent` must discover peers through multiple discovery channels and retrieve the `.torrent` metainfo dynamically over the peer wire before data transfer can begin.
+Magnet links are URIs containing a cryptographic info-hash rather than full torrent metainfo files. Because a magnet link lacks file lists, piece sizes, and piece hashes, **HydraTorrent** must discover peers through multiple discovery channels and retrieve the `.torrent` metainfo dynamically over the peer wire before data transfer can begin.
 
 This document describes the end-to-end magnet link resolution pipeline and the underlying Mainline DHT (BEP 5) subsystem.
 
@@ -27,7 +28,7 @@ magnet:?xt=urn:btih:<info_hash>&dn=<display_name>&tr=<tracker_url_1>&tr=<tracker
   - 32-character Base32 string (decoded using RFC 4648 Base32 alphabet without padding).
 - **`dn` (Display Name)**: Extracted and sanitized as the provisional display name.
 - **`tr` (Trackers)**: Decoded tracker announce URLs added to the initial tracker list.
-- **`rawUri`**: Preserved in Room database `TorrentEntity` until metainfo is fully resolved.
+- **`rawUri`**: Preserved in Room database `TorrentEntity` until metainfo is fully resolved (along with optional `xs=`, `x.pe=`, and `so=` selective-file parameters across restarts/resumes).
 
 ---
 
@@ -62,8 +63,8 @@ When a magnet link is added:
                  [SHA-1 Verification & Room DB Promotion]
 ```
 
-### 3.1 Fallback Trackers
-In addition to user-provided trackers, `MagnetMetadataFetcher` automatically announces to public fallback trackers to maximize peer discovery:
+### 3.1 Fallback & Community Trackers (Non-Private Torrents Only)
+For non-private torrents, `MagnetMetadataFetcher` supplements user-provided trackers with public fallback trackers and the best-tracker list fetched over HTTPS by `CommunityTrackersSync` (jsDelivr/GitHub, no device identifiers sent; unsupported `wss://` endpoints are excluded):
 - `udp://tracker.opentrackr.org:1337/announce`
 - `udp://open.stealth.si:80/announce`
 - `udp://tracker.torrent.eu.org:451/announce`
@@ -71,7 +72,9 @@ In addition to user-provided trackers, `MagnetMetadataFetcher` automatically ann
 - `udp://tracker.openbittorrent.com:6969/announce`
 - `http://tracker.opentrackr.org:1337/announce`
 
-Announces execute concurrently across `Dispatchers.IO` with automatic 30-second periodic re-announcing if fewer than 5 peer connections are active.
+Announces execute concurrently across `Dispatchers.IO` with bounded parallelism (`limitedParallelism(8)`), per-tracker interval/backoff handling, unreachable swarm timeouts (`onFailed`), and `ut_metadata` serving in `TorrentSession`.
+
+> **BEP 27 Private Torrent Isolation:** When `isPrivate = true`, HydraTorrent strictly disables DHT, PEX (handshake & gossip), LPD, and all fallback/community trackers.
 
 ---
 
