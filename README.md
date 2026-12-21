@@ -19,7 +19,7 @@
 ---
 
 <p align="center">
-  <img src="docs/assets/nutorrent-showcase.gif" alt="HydraTorrent Experience" width="100%" />
+  <img src="docs/assets/hydratorrent-showcase.gif" alt="HydraTorrent Experience" width="100%" />
 </p>
 
 ---
