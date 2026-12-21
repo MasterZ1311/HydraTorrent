@@ -84,6 +84,12 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
 
     private val incomingIntentData = mutableStateOf<Uri?>(null)
+    private val incomingShortcutAction = mutableStateOf<String?>(null)
+
+    private fun extractShortcutAction(intent: Intent?): String? {
+        val action = intent?.action ?: return null
+        return if (action.startsWith("com.nutorrent.shortcut.")) action else null
+    }
 
     private fun extractIncomingUri(intent: Intent?): Uri? {
         if (intent == null) return null
@@ -108,6 +114,7 @@ class MainActivity : ComponentActivity() {
 
     private fun consumeIncomingIntent() {
         incomingIntentData.value = null
+        incomingShortcutAction.value = null
         // Replace activity intent so configuration changes (rotation) never replay stale VIEW/SEND intents.
         setIntent(Intent(this, MainActivity::class.java).apply { action = Intent.ACTION_MAIN })
     }
@@ -115,9 +122,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Only parse incoming URI on fresh launch, never on Activity recreation (rotation / process restore).
+        // Only parse incoming URI/shortcut on fresh launch, never on Activity recreation (rotation / process restore).
         if (savedInstanceState == null) {
-            incomingIntentData.value = extractIncomingUri(intent)
+            incomingShortcutAction.value = extractShortcutAction(intent)
+            if (incomingShortcutAction.value == null) {
+                incomingIntentData.value = extractIncomingUri(intent)
+            }
         }
 
         val app = application as NuTorrentApplication
@@ -191,14 +201,18 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            NuTorrentTheme(darkTheme = isDarkTheme) {
+            NuTorrentTheme(
+                darkTheme = isDarkTheme,
+                dynamicColor = userSettings.dynamicColorEnabled,
+                amoledBlack = userSettings.amoledBlackEnabled
+            ) {
                 var splashCompleted by rememberSaveable {
-                    mutableStateOf(incomingIntentData.value != null)
+                    mutableStateOf(incomingIntentData.value != null || incomingShortcutAction.value != null)
                 }
 
                 LaunchedEffect(Unit) {
                     if (!splashCompleted) {
-                        kotlinx.coroutines.delay(350)
+                        kotlinx.coroutines.delay(280)
                         splashCompleted = true
                     }
                 }
@@ -213,6 +227,7 @@ class MainActivity : ComponentActivity() {
                         NuTorrentAppNavigation(
                             app = app,
                             incomingData = incomingIntentData.value,
+                            shortcutAction = incomingShortcutAction.value,
                             onIncomingConsumed = { consumeIncomingIntent() },
                             onRequestNotificationPermission = requestNotificationPermission,
                             onOpenTorrentPicker = { launcher ->
@@ -223,7 +238,7 @@ class MainActivity : ComponentActivity() {
                         androidx.compose.animation.AnimatedVisibility(
                             visible = !splashCompleted,
                             enter = fadeIn(),
-                            exit = fadeOut(tween(240)) + scaleOut(targetScale = 1.03f, animationSpec = tween(240))
+                            exit = fadeOut(tween(220)) + scaleOut(targetScale = 1.04f, animationSpec = tween(220))
                         ) {
                             NuAppSplashScreen(
                                 isDarkTheme = isDarkTheme,
@@ -239,7 +254,9 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        incomingIntentData.value = extractIncomingUri(intent)
+        val shortcut = extractShortcutAction(intent)
+        incomingShortcutAction.value = shortcut
+        incomingIntentData.value = if (shortcut == null) extractIncomingUri(intent) else null
     }
 }
 
@@ -277,6 +294,7 @@ private fun decodeScreen(encoded: String): Screen = when {
 fun NuTorrentAppNavigation(
     app: NuTorrentApplication,
     incomingData: Uri? = null,
+    shortcutAction: String? = null,
     onIncomingConsumed: () -> Unit = {},
     onRequestNotificationPermission: () -> Unit = {},
     onOpenTorrentPicker: (androidx.activity.result.ActivityResultLauncher<Array<String>>) -> Unit
@@ -368,6 +386,34 @@ fun NuTorrentAppNavigation(
         }
     }
 
+    var openMagnetShortcutTrigger by remember { mutableStateOf(0) }
+    LaunchedEffect(shortcutAction) {
+        val action = shortcutAction ?: return@LaunchedEffect
+        when (action) {
+            "com.nutorrent.shortcut.MAGNET" -> {
+                navigateTo(Screen.Home)
+                openMagnetShortcutTrigger++
+            }
+            "com.nutorrent.shortcut.FILE" -> {
+                onOpenTorrentPicker(filePickerLauncher)
+            }
+            "com.nutorrent.shortcut.PAUSE_ALL" -> {
+                NuHaptics.pauseThud(context)
+                repository.torrentsList.value
+                    .filter { it.state.isActive }
+                    .forEach { repository.pauseTorrent(it.torrentId) }
+            }
+            "com.nutorrent.shortcut.RESUME_ALL" -> {
+                NuHaptics.resumePulse(context)
+                onRequestNotificationPermission()
+                repository.torrentsList.value
+                    .filter { it.state == com.nutorrent.core.model.TorrentState.PAUSED }
+                    .forEach { repository.resumeTorrent(it.torrentId) }
+            }
+        }
+        onIncomingConsumed()
+    }
+
     AnimatedContent(
         targetState = currentScreen,
         transitionSpec = {
@@ -392,6 +438,7 @@ fun NuTorrentAppNavigation(
                 HomeScreen(
                     repository = repository,
                     networkStatus = app.networkObserver.networkStatus,
+                    openMagnetTrigger = openMagnetShortcutTrigger,
                     onAddTorrentClick = {
                         NuHaptics.click(context)
                         onOpenTorrentPicker(filePickerLauncher)
@@ -405,20 +452,21 @@ fun NuTorrentAppNavigation(
                         navigateTo(Screen.Settings)
                     },
                     onCommunityClick = {
+                        NuHaptics.tick(context)
                         navigateTo(Screen.CommunityReferrals)
                     },
                     onPauseClick = { torrentId ->
-                        NuHaptics.click(context)
+                        NuHaptics.pauseThud(context)
                         scope.launch { repository.pauseTorrent(torrentId) }
                     },
                     onResumeClick = { torrentId ->
-                        NuHaptics.click(context)
+                        NuHaptics.resumePulse(context)
                         NuSoundFeedback.playStartBeep(context)
                         onRequestNotificationPermission()
                         scope.launch { repository.resumeTorrent(torrentId) }
                     },
                     onDeleteClick = { torrentId, deleteFiles ->
-                        NuHaptics.warning(context)
+                        NuHaptics.deleteConfirm(context)
                         scope.launch { repository.deleteTorrent(torrentId, deleteFiles) }
                     }
                 )
@@ -587,6 +635,7 @@ fun NuAppSplashScreen(
             },
         contentAlignment = Alignment.Center
     ) {
+        com.nutorrent.ui.components.AtmosphericGlowBackdrop()
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center

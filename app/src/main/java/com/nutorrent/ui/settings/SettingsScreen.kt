@@ -717,30 +717,79 @@ fun SettingsScreen(
 
             // Appearance section
             SettingsSection(title = "APPEARANCE") {
-                Column(modifier = Modifier.padding(8.dp).selectableGroup()) {
-                    val themes = listOf("SYSTEM" to "System Default", "DARK" to "Dark Mode", "LIGHT" to "Light Mode")
-                    themes.forEach { (mode, label) ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .selectable(
+                Column(modifier = Modifier.padding(8.dp)) {
+                    Column(modifier = Modifier.selectableGroup()) {
+                        val themes = listOf("SYSTEM" to "System Default", "DARK" to "Dark Mode", "LIGHT" to "Light Mode")
+                        themes.forEach { (mode, label) ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .selectable(
+                                        selected = settings.themeMode == mode,
+                                        role = Role.RadioButton,
+                                        onClick = {
+                                            NuHaptics.tick(context)
+                                            settingsRepository.updateSettings(settings.copy(themeMode = mode))
+                                        }
+                                    )
+                                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(
                                     selected = settings.themeMode == mode,
-                                    role = Role.RadioButton,
-                                    onClick = {
-                                        settingsRepository.updateSettings(settings.copy(themeMode = mode))
-                                    }
+                                    onClick = null
                                 )
-                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(label, fontSize = 14.sp)
+                            }
+                        }
+                    }
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            RadioButton(
-                                selected = settings.themeMode == mode,
-                                onClick = null
+                            Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
+                                Text("Material You Wallpaper Color", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                Text(
+                                    "Match system accent palette on Android 12+",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = settings.dynamicColorEnabled,
+                                onCheckedChange = { checked ->
+                                    NuHaptics.tick(context)
+                                    settingsRepository.updateSettings(settings.copy(dynamicColorEnabled = checked))
+                                }
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(label, fontSize = 14.sp)
                         }
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
+                            Text("OLED True Black", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text(
+                                "Pure #000000 background in dark mode for AMOLED power savings",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = settings.amoledBlackEnabled,
+                            onCheckedChange = { checked ->
+                                NuHaptics.tick(context)
+                                settingsRepository.updateSettings(settings.copy(amoledBlackEnabled = checked))
+                            }
+                        )
                     }
                 }
             }
@@ -756,7 +805,7 @@ fun SettingsScreen(
                         Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
                             Text("Tactile Haptics", fontSize = 14.sp, fontWeight = FontWeight.Medium)
                             Text(
-                                text = "Rich physical micro-vibrations for clicks, transitions, and alerts",
+                                text = "Android LRA primitive vibrations for clicks, pauses, and completions",
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -768,6 +817,37 @@ fun SettingsScreen(
                                 if (checked) NuHaptics.click(context)
                             }
                         )
+                    }
+
+                    if (settings.enableHaptics) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "Preview vibration signatures:",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(
+                                "Tap" to { NuHaptics.click(context) },
+                                "Start" to { NuHaptics.resumePulse(context) },
+                                "Pause" to { NuHaptics.pauseThud(context) },
+                                "Done" to { NuHaptics.celebrate(context) },
+                                "Alert" to { NuHaptics.warning(context) }
+                            ).forEach { (label, action) ->
+                                androidx.compose.material3.FilledTonalButton(
+                                    onClick = action,
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text(label, fontSize = 11.sp, maxLines = 1)
+                                }
+                            }
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))

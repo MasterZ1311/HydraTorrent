@@ -78,17 +78,25 @@ fun NuEmptyState(
     ) {
         Box(
             modifier = Modifier
-                .size(if (isCompactHeight) 56.dp else 76.dp)
+                .size(if (isCompactHeight) 74.dp else 104.dp)
                 .clip(CircleShape)
-                .background(accentColor.copy(alpha = 0.14f)),
+                .background(accentColor.copy(alpha = 0.08f)),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = accentColor,
-                modifier = Modifier.size(if (isCompactHeight) 28.dp else 38.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .size(if (isCompactHeight) 54.dp else 76.dp)
+                    .clip(CircleShape)
+                    .background(accentColor.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(if (isCompactHeight) 28.dp else 38.dp)
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(if (isCompactHeight) 12.dp else 20.dp))

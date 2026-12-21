@@ -28,6 +28,8 @@ data class UserSettings(
     val enableHaptics: Boolean = true,
     val enableSoundEffects: Boolean = true,
     val themeMode: String = "SYSTEM", // "SYSTEM", "LIGHT", "DARK"
+    val dynamicColorEnabled: Boolean = false,
+    val amoledBlackEnabled: Boolean = false,
     val uiMode: String = "SIMPLE", // "SIMPLE", "ADVANCED"
     val lifetimeDownloadedBytes: Long = 0L,
     val lifetimeUploadedBytes: Long = 0L,
@@ -82,6 +84,8 @@ class SettingsRepository(private val context: Context) {
             enableHaptics = prefs.getBoolean("enable_haptics", true),
             enableSoundEffects = prefs.getBoolean("enable_sound_effects", true),
             themeMode = prefs.getString("theme_mode", "SYSTEM") ?: "SYSTEM",
+            dynamicColorEnabled = prefs.getBoolean("dynamic_color_enabled", false),
+            amoledBlackEnabled = prefs.getBoolean("amoled_black_enabled", false),
             uiMode = prefs.getString("ui_mode", "SIMPLE") ?: "SIMPLE",
             lifetimeDownloadedBytes = prefs.getLong("lifetime_downloaded", 0L),
             lifetimeUploadedBytes = prefs.getLong("lifetime_uploaded", 0L),
@@ -113,6 +117,8 @@ class SettingsRepository(private val context: Context) {
             .putBoolean("enable_haptics", newSettings.enableHaptics)
             .putBoolean("enable_sound_effects", newSettings.enableSoundEffects)
             .putString("theme_mode", newSettings.themeMode)
+            .putBoolean("dynamic_color_enabled", newSettings.dynamicColorEnabled)
+            .putBoolean("amoled_black_enabled", newSettings.amoledBlackEnabled)
             .putString("ui_mode", newSettings.uiMode)
             .putLong("lifetime_downloaded", newSettings.lifetimeDownloadedBytes)
             .putLong("lifetime_uploaded", newSettings.lifetimeUploadedBytes)

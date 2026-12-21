@@ -2,7 +2,18 @@
 <resources>
     <string name="app_name">NuTorrent</string>
     <string name="notification_channel_name">Active Torrent Transfers</string>
-    <string name="notification_channel_description">Pinned progress notification and quick controls for background downloads</string>
+    <string name="notification_channel_description">Live progress notification and quick controls for background downloads</string>
     <string name="notification_completed_channel_name">Completed Downloads</string>
-    <string name="notification_completed_channel_description">Alerts when a background torrent finishes downloading</string>
+    <string name="notification_completed_channel_description">Alerts with Open and Share actions when a download finishes</string>
+    <string name="notification_errors_channel_name">Transfer Alerts &amp; Errors</string>
+    <string name="notification_errors_channel_description">Alerts when a transfer pauses due to an error or storage issue</string>
+    <string name="qs_tile_label">NuTorrent</string>
+    <string name="shortcut_magnet_short">Add Magnet</string>
+    <string name="shortcut_magnet_long">Paste a magnet link</string>
+    <string name="shortcut_file_short">Open Torrent</string>
+    <string name="shortcut_file_long">Open a .torrent file</string>
+    <string name="shortcut_pause_short">Pause All</string>
+    <string name="shortcut_pause_long">Pause all active transfers</string>
+    <string name="shortcut_resume_short">Resume All</string>
+    <string name="shortcut_resume_long">Resume paused transfers</string>
 </resources>

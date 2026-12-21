@@ -138,6 +138,7 @@ import com.nutorrent.torrent.metainfo.MagnetUri
 import com.nutorrent.ui.components.MetricChip
 import com.nutorrent.ui.components.PieceProgressBar
 import com.nutorrent.ui.components.StatusBadge
+import com.nutorrent.ui.components.springPressScale
 import com.nutorrent.ui.theme.NuPrimary
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.TableChart
@@ -185,6 +186,7 @@ enum class TorrentSortOrder(val label: String) {
 fun HomeScreen(
     repository: TorrentRepository,
     networkStatus: kotlinx.coroutines.flow.StateFlow<com.nutorrent.torrent.network.NetworkStatus>? = null,
+    openMagnetTrigger: Int = 0,
     onAddTorrentClick: () -> Unit,
     onTorrentClick: (TorrentId) -> Unit,
     onSettingsClick: () -> Unit,
@@ -267,6 +269,12 @@ fun HomeScreen(
     var magnetParseError by remember { mutableStateOf<String?>(null) }
     var showMagnetTroubleshoot by remember { mutableStateOf(false) }
 
+    LaunchedEffect(openMagnetTrigger) {
+        if (openMagnetTrigger > 0) {
+            showMagnetInputDialog = true
+        }
+    }
+
     // Optimistic UI updates
     val optimisticStates = remember { androidx.compose.runtime.mutableStateMapOf<TorrentId, TorrentState>() }
     LaunchedEffect(torrents) {
@@ -324,6 +332,27 @@ fun HomeScreen(
     // Single source of truth for speeds so header gauge and cards always agree
     val totalDownSpeed = remember(torrents) { torrents.sumOf { it.progress.downloadSpeedBps } }
     val totalUpSpeed = remember(torrents) { torrents.sumOf { it.progress.uploadSpeedBps } }
+    val totalConnectedPeers = remember(torrents) { torrents.sumOf { it.progress.connectedPeers } }
+
+    // Rolling sparkline history buffer (28 samples @ ~1 Hz while Home is visible)
+    val downloadHistory = remember { mutableStateListOf<Float>().apply { repeat(28) { add(0f) } } }
+    val uploadHistory = remember { mutableStateListOf<Float>().apply { repeat(28) { add(0f) } } }
+    var peakDownloadBps by remember { mutableLongStateOf(0L) }
+    val latestDownSpeed by androidx.compose.runtime.rememberUpdatedState(totalDownSpeed)
+    val latestUpSpeed by androidx.compose.runtime.rememberUpdatedState(totalUpSpeed)
+    LaunchedEffect(torrents.isNotEmpty()) {
+        if (torrents.isEmpty()) return@LaunchedEffect
+        while (true) {
+            val d = latestDownSpeed.toFloat()
+            val u = latestUpSpeed.toFloat()
+            if (latestDownSpeed > peakDownloadBps) peakDownloadBps = latestDownSpeed
+            if (downloadHistory.size >= 28) downloadHistory.removeAt(0)
+            if (uploadHistory.size >= 28) uploadHistory.removeAt(0)
+            downloadHistory.add(d)
+            uploadHistory.add(u)
+            delay(1000L)
+        }
+    }
 
     // Read clipboard ONLY once when Home resumes with window focus (never on 1 Hz torrent ticks!)
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -410,6 +439,12 @@ fun HomeScreen(
         seedingCount = seedingCount,
         freeDiskSpaceFormatted = freeSpaceFormatted
     ) { isWideScreen ->
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        com.nutorrent.ui.components.AtmosphericGlowBackdrop()
     Scaffold(
         modifier = Modifier.onKeyEvent { event ->
             if (event.type == KeyEventType.KeyDown) {
@@ -439,7 +474,6 @@ fun HomeScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.background)
             ) {
                 TopAppBar(
                     title = {
@@ -561,13 +595,6 @@ fun HomeScreen(
                         }
 
                         if (!isWideScreen) {
-                            IconButton(onClick = onSettingsClick) {
-                                Icon(
-                                    imageVector = Icons.Default.Settings,
-                                    contentDescription = "Settings",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
                             Box(contentAlignment = Alignment.Center) {
                                 IconButton(onClick = { showOverflowMenu = true }) {
                                     Icon(
@@ -680,7 +707,7 @@ fun HomeScreen(
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background
+                        containerColor = Color.Transparent
                     )
                 )
 
@@ -707,8 +734,8 @@ fun HomeScreen(
                     )
                 }
 
-                // Category Filter Chips (compact screens; wide screens already have sidebar nav)
-                if (!isWideScreen || pausedCount > 0 || errorCount > 0) {
+                // Category Filter Chips (compact screens with transfers; wide screens already have sidebar nav)
+                if (torrents.isNotEmpty() && (!isWideScreen || pausedCount > 0 || errorCount > 0)) {
                     LazyRow(
                         modifier = Modifier.fillMaxWidth(),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
@@ -909,7 +936,11 @@ fun HomeScreen(
         floatingActionButton = {
             if (!isWideScreen) {
                 FloatingActionButton(
-                    onClick = { showAddChooserDialog = true },
+                    onClick = {
+                        NuHaptics.click(context)
+                        showAddChooserDialog = true
+                    },
+                    shape = RoundedCornerShape(18.dp),
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary
                 ) {
@@ -917,7 +948,27 @@ fun HomeScreen(
                 }
             }
         },
-        containerColor = MaterialTheme.colorScheme.background
+        bottomBar = {
+            if (!isWideScreen && !isSelectionMode) {
+                val activeTab = when (selectedCategory) {
+                    TorrentCategory.DOWNLOADING, TorrentCategory.SEEDING -> com.nutorrent.ui.components.DockTab.ACTIVE
+                    else -> com.nutorrent.ui.components.DockTab.QUEUE
+                }
+                com.nutorrent.ui.components.FloatingBottomDock(
+                    selectedTab = activeTab,
+                    activeCount = downloadingCount + seedingCount,
+                    onSelectTab = { tab ->
+                        when (tab) {
+                            com.nutorrent.ui.components.DockTab.QUEUE -> selectedCategory = TorrentCategory.ALL
+                            com.nutorrent.ui.components.DockTab.ACTIVE -> selectedCategory = TorrentCategory.DOWNLOADING
+                            com.nutorrent.ui.components.DockTab.SHARE -> onCommunityClick()
+                            com.nutorrent.ui.components.DockTab.SETTINGS -> onSettingsClick()
+                        }
+                    }
+                )
+            }
+        },
+        containerColor = Color.Transparent
     ) { padding ->
         if (isInitialLoading && torrents.isEmpty()) {
             Column(
@@ -1010,12 +1061,18 @@ fun HomeScreen(
                         )
                     }
                 } else {
-                    if (downloadingCount > 0 || seedingCount > 0 || totalDownSpeed > 0L || totalUpSpeed > 0L) {
-                        item(key = "networkSpeedGauge") {
-                            NetworkSpeedGauge(
+                    if (torrents.isNotEmpty()) {
+                        item(key = "liveThroughputHero") {
+                            com.nutorrent.ui.components.LiveThroughputHero(
                                 downloadSpeedBps = totalDownSpeed,
                                 uploadSpeedBps = totalUpSpeed,
-                                activeTransfersCount = downloadingCount + seedingCount
+                                peakDownloadBps = peakDownloadBps,
+                                activeCount = downloadingCount + seedingCount,
+                                totalPeers = totalConnectedPeers,
+                                downloadHistory = downloadHistory.toList(),
+                                uploadHistory = uploadHistory.toList(),
+                                isConnected = currentNetworkStatus.isConnected,
+                                isWifi = currentNetworkStatus.isWifi
                             )
                         }
                     }
@@ -1075,6 +1132,7 @@ fun HomeScreen(
                     )
                 }
             }
+        }
         }
     }
     }
@@ -1664,83 +1722,43 @@ fun TorrentCard(
 ) {
     val isActiveTransfer = item.state.isActive && item.state != TorrentState.PAUSED && item.progress.progressFraction < 1f
     val isFinished = item.state.isFinished || item.progress.progressFraction >= 1f
-
-    val infiniteTransition = rememberInfiniteTransition(label = "activeCardGlow")
-    val activeBorderAlpha by if (isActiveTransfer) {
-        infiniteTransition.animateFloat(
-            initialValue = 0.25f,
-            targetValue = 0.75f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(1100),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "activeBorderAlpha"
-        )
-    } else {
-        remember { mutableFloatStateOf(0f) }
-    }
-
-    var dragTiltX by remember { mutableFloatStateOf(0f) }
-    var dragTiltY by remember { mutableFloatStateOf(0f) }
-
-    val rotX by animateFloatAsState(
-        targetValue = -dragTiltY * 6f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "rotX"
-    )
-    val rotY by animateFloatAsState(
-        targetValue = dragTiltX * 6f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "rotY"
-    )
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .pointerInput(Unit) {
-                detectDragGestures(
-                    onDrag = { change, dragAmount ->
-                        dragTiltX = (dragTiltX + dragAmount.x / 400f).coerceIn(-1f, 1f)
-                        dragTiltY = (dragTiltY + dragAmount.y / 400f).coerceIn(-1f, 1f)
-                    },
-                    onDragEnd = {
-                        dragTiltX = 0f
-                        dragTiltY = 0f
-                    },
-                    onDragCancel = {
-                        dragTiltX = 0f
-                        dragTiltY = 0f
-                    }
-                )
-            }
-            .graphicsLayer {
-                rotationX = rotX
-                rotationY = rotY
-                cameraDistance = 14f * density
-                shadowElevation = 4f + (kotlin.math.abs(rotX) + kotlin.math.abs(rotY)) * 2f
-            }
-            .clip(RoundedCornerShape(12.dp))
+            .springPressScale(interactionSource, 0.985f)
+            .clip(RoundedCornerShape(20.dp))
             .background(
-                if (isSelected) NuPrimary.copy(alpha = 0.08f)
-                else MaterialTheme.colorScheme.surface
+                when {
+                    isSelected -> primaryColor.copy(alpha = 0.11f)
+                    isActiveTransfer -> MaterialTheme.colorScheme.surfaceContainerHigh
+                    else -> MaterialTheme.colorScheme.surface
+                }
             )
             .border(
-                if (isSelected) 1.5.dp else 1.dp,
-                if (isSelected) NuPrimary else if (isActiveTransfer) NuPrimary.copy(alpha = activeBorderAlpha) else MaterialTheme.colorScheme.outline,
-                RoundedCornerShape(12.dp)
+                width = if (isSelected || isActiveTransfer) 1.25.dp else 1.dp,
+                color = when {
+                    isSelected -> primaryColor
+                    isActiveTransfer -> primaryColor.copy(alpha = 0.42f)
+                    else -> MaterialTheme.colorScheme.outline
+                },
+                shape = RoundedCornerShape(20.dp)
             )
             .combinedClickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
                 onClick = onClick,
                 onLongClick = onLongClick
             )
-
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp)
         ) {
-        // Row 1: Name and Badges
+        // Row 1: Semantic File Tile, Title, Status Badge
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1757,32 +1775,36 @@ fun TorrentCard(
                         modifier = Modifier.size(24.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                }
-                if (isAdvancedMode && item.queuePosition > 0) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = "#${item.queuePosition}",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
+                } else {
+                    com.nutorrent.ui.components.FileCategoryIconTile(
+                        name = item.name,
+                        size = 42.dp
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
                 }
 
-                Text(
-                    text = item.name,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 15.sp,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = item.name,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        lineHeight = 19.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (isAdvancedMode && item.queuePosition > 0) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Queue #${item.queuePosition}",
+                            style = com.nutorrent.ui.theme.NuNumericStyle.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        )
+                    }
+                }
             }
             StatusBadge(state = item.state, pauseReason = item.pauseReason)
         }
@@ -1799,7 +1821,7 @@ fun TorrentCard(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Row 3: Progress text and percentage
+        // Row 3: Progress text and percentage (tabular numerals)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1807,16 +1829,20 @@ fun TorrentCard(
         ) {
             Text(
                 text = "${FormatUtils.formatBytes(item.progress.verifiedBytes)} / ${FormatUtils.formatBytes(item.totalLength)}",
-                fontSize = 12.sp,
-                fontFamily = FontFamily.Monospace,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                style = com.nutorrent.ui.theme.NuNumericStyle.copy(
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             )
             Text(
                 text = FormatUtils.formatPercent(item.progress.progressFraction),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
-                color = MaterialTheme.colorScheme.primary
+                style = com.nutorrent.ui.theme.NuNumericStyle.copy(
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isFinished) {
+                        MaterialTheme.colorScheme.tertiary
+                    } else MaterialTheme.colorScheme.primary
+                )
             )
         }
 
@@ -2026,27 +2052,6 @@ fun TorrentCard(
             }
         }
     }
-
-        // Specular highlight overlay shifts dynamically with 3D tilt
-        if (dragTiltX != 0f || dragTiltY != 0f) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.08f + kotlin.math.abs(dragTiltX).coerceIn(0f, 0.08f)),
-                                Color.Transparent
-                            ),
-                            center = androidx.compose.ui.geometry.Offset(
-                                x = 120f - dragTiltX * 80f,
-                                y = 80f - dragTiltY * 60f
-                            ),
-                            radius = 350f
-                        )
-                    )
-            )
-        }
     }
 }
 

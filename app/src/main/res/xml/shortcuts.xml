@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="add_magnet"
+        android:enabled="true"
+        android:icon="@drawable/ic_notification"
+        android:shortcutShortLabel="@string/shortcut_magnet_short"
+        android:shortcutLongLabel="@string/shortcut_magnet_long">
+        <intent
+            android:action="com.nutorrent.shortcut.MAGNET"
+            android:targetPackage="com.nutorrent"
+            android:targetClass="com.nutorrent.ui.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="add_file"
+        android:enabled="true"
+        android:icon="@drawable/ic_notification"
+        android:shortcutShortLabel="@string/shortcut_file_short"
+        android:shortcutLongLabel="@string/shortcut_file_long">
+        <intent
+            android:action="com.nutorrent.shortcut.FILE"
+            android:targetPackage="com.nutorrent"
+            android:targetClass="com.nutorrent.ui.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="pause_all"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_media_pause"
+        android:shortcutShortLabel="@string/shortcut_pause_short"
+        android:shortcutLongLabel="@string/shortcut_pause_long">
+        <intent
+            android:action="com.nutorrent.shortcut.PAUSE_ALL"
+            android:targetPackage="com.nutorrent"
+            android:targetClass="com.nutorrent.ui.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="resume_all"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_media_play"
+        android:shortcutShortLabel="@string/shortcut_resume_short"
+        android:shortcutLongLabel="@string/shortcut_resume_long">
+        <intent
+            android:action="com.nutorrent.shortcut.RESUME_ALL"
+            android:targetPackage="com.nutorrent"
+            android:targetClass="com.nutorrent.ui.MainActivity" />
+    </shortcut>
+</shortcuts>

@@ -46,10 +46,27 @@ data class TransferNotificationState(
     val showProgress: Boolean,
     val showPauseAll: Boolean,
     val showResumeAll: Boolean,
-    val subText: String? = null
+    val subText: String? = null,
+    val expandedLines: List<String> = emptyList()
 )
 
 object NotificationFormatter {
+
+    private fun buildExpandedLines(activeTransfers: List<TorrentSummaryItem>): List<String> {
+        return activeTransfers
+            .sortedByDescending { it.progress.downloadSpeedBps + it.progress.uploadSpeedBps }
+            .take(4)
+            .map { item ->
+                val pct = (item.progress.progressFraction * 100f).toInt().coerceIn(0, 100)
+                val shortName = if (item.name.length > 26) item.name.take(24) + "…" else item.name
+                when (item.state) {
+                    TorrentState.SEEDING -> "↑ $shortName • ${FormatUtils.formatSpeed(item.progress.uploadSpeedBps)}"
+                    TorrentState.FETCHING_METADATA -> "⋯ $shortName • Metadata"
+                    TorrentState.VERIFYING -> "✓ $shortName • Verifying"
+                    else -> "↓ $shortName • $pct% • ${FormatUtils.formatSpeed(item.progress.downloadSpeedBps)}"
+                }
+            }
+    }
 
     fun buildTransferState(torrents: List<TorrentSummaryItem>): TransferNotificationState? {
         val activeTransfers = torrents.filter { it.state.isActive }
@@ -180,7 +197,8 @@ object NotificationFormatter {
             showProgress = true,
             showPauseAll = true,
             showResumeAll = hasPaused,
-            subText = "$overallPercent% • ↓ ${FormatUtils.formatSpeed(totalDownSpeed)}"
+            subText = "$overallPercent% • ↓ ${FormatUtils.formatSpeed(totalDownSpeed)}",
+            expandedLines = buildExpandedLines(activeTransfers)
         )
     }
 }
@@ -242,20 +260,25 @@ class TorrentDownloadService : Service() {
     private var lastNotificationState: TransferNotificationState? = null
     private var lastNotifyTimeMs: Long = 0L
     private val trackedDownloadingIds = mutableSetOf<String>()
+    private val trackedErroredIds = mutableSetOf<String>()
 
     companion object {
         const val LEGACY_CHANNEL_ID = "nutorrent_downloads"
         const val CHANNEL_ID = "nutorrent_active_transfers_v2"
         const val COMPLETED_CHANNEL_ID = "nutorrent_completed"
+        const val ERRORS_CHANNEL_ID = "nutorrent_errors"
         const val NOTIFICATION_ID = 1001
         const val TIMEOUT_NOTIFICATION_ID = 1002
         const val COMPLETED_NOTIFICATION_BASE_ID = 2000
+        const val ERROR_NOTIFICATION_BASE_ID = 3000
 
         const val ACTION_START = "com.nutorrent.action.START"
         const val ACTION_PAUSE_ALL = "com.nutorrent.action.PAUSE_ALL"
         const val ACTION_RESUME_ALL = "com.nutorrent.action.RESUME_ALL"
         const val ACTION_STOP = "com.nutorrent.action.STOP"
         const val ACTION_REPOST_NOTIFICATION = "com.nutorrent.action.REPOST_NOTIFICATION"
+        const val ACTION_RETRY_TORRENT = "com.nutorrent.action.RETRY_TORRENT"
+        const val EXTRA_TORRENT_ID = "extra_torrent_id"
 
         private const val NOTIFY_THROTTLE_MS = 1500L
 
@@ -343,9 +366,24 @@ class TorrentDownloadService : Service() {
         ).apply {
             description = getString(R.string.notification_completed_channel_description)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            enableLights(true)
+            lightColor = 0xFF10E89A.toInt()
             setShowBadge(true)
         }
         notificationManager.createNotificationChannel(completedChannel)
+
+        val errorsChannel = NotificationChannel(
+            ERRORS_CHANNEL_ID,
+            getString(R.string.notification_errors_channel_name),
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = getString(R.string.notification_errors_channel_description)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            enableLights(true)
+            lightColor = 0xFFF43F5E.toInt()
+            setShowBadge(true)
+        }
+        notificationManager.createNotificationChannel(errorsChannel)
     }
 
     private fun startInForeground(notification: Notification) {
@@ -416,6 +454,7 @@ class TorrentDownloadService : Service() {
                         lastNotificationState = notificationState
                         lastNotifyTimeMs = now
                         postTransferNotification(notificationState, rePromote = structuralChange)
+                        NuTorrentTileService.requestUpdate(this@TorrentDownloadService)
                     }
                 }
             }
@@ -435,13 +474,84 @@ class TorrentDownloadService : Service() {
                 trackedDownloadingIds.remove(hex) &&
                 item.totalLength > 0L
             ) {
+                trackedErroredIds.remove(hex)
                 postCompletionNotification(item)
-            } else if (item.state == TorrentState.PAUSED || item.state == TorrentState.ERROR) {
-                // Keep tracked if paused, remove only if deleted later
+            } else if (item.state == TorrentState.ERROR && trackedErroredIds.add(hex)) {
+                postErrorNotification(item)
+            } else if (item.state != TorrentState.ERROR) {
+                trackedErroredIds.remove(hex)
             }
         }
         val activeKeys = torrents.map { it.torrentId.hex }.toSet()
         trackedDownloadingIds.retainAll(activeKeys)
+        trackedErroredIds.retainAll(activeKeys)
+    }
+
+    private fun resolveTargetUri(item: TorrentSummaryItem): Pair<android.net.Uri, String>? {
+        return try {
+            val dest = item.destinationPath
+            if (dest.startsWith("content://", ignoreCase = true)) {
+                val treeUri = android.net.Uri.parse(dest)
+                val doc = com.nutorrent.core.util.FileOpener.findDocumentFile(this, treeUri, item.name)
+                    ?: return null
+                if (!doc.exists() || !doc.isFile) return null
+                doc.uri to (doc.type ?: com.nutorrent.core.util.FileOpener.getMimeType(item.name))
+            } else {
+                val f = java.io.File(dest, item.name)
+                if (!f.exists() || !f.isFile) return null
+                val uri = androidx.core.content.FileProvider.getUriForFile(
+                    this,
+                    "${packageName}.fileprovider",
+                    f
+                )
+                uri to com.nutorrent.core.util.FileOpener.getMimeType(f)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun postErrorNotification(item: TorrentSummaryItem) {
+        try {
+            val openAppIntent = Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val contentIntent = PendingIntent.getActivity(
+                this,
+                (item.torrentId.hex + "_err").hashCode(),
+                openAppIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val retryIntent = Intent(this, TorrentDownloadService::class.java).apply {
+                action = ACTION_RETRY_TORRENT
+                putExtra(EXTRA_TORRENT_ID, item.torrentId.hex)
+            }
+            val retryPendingIntent = PendingIntent.getService(
+                this,
+                (item.torrentId.hex + "_retry").hashCode(),
+                retryIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val notification = NotificationCompat.Builder(this, ERRORS_CHANNEL_ID)
+                .setContentTitle("Transfer Needs Attention")
+                .setContentText(item.name)
+                .setStyle(
+                    NotificationCompat.BigTextStyle()
+                        .bigText("${item.name}\n${item.error?.userMessage ?: "Paused due to an error. Tap Retry or open NuTorrent to inspect."}")
+                )
+                .setSmallIcon(R.drawable.ic_notification)
+                .setColor(0xFFF43F5E.toInt())
+                .setAutoCancel(true)
+                .setCategory(NotificationCompat.CATEGORY_ERROR)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setContentIntent(contentIntent)
+                .addAction(android.R.drawable.ic_menu_rotate, "Retry", retryPendingIntent)
+                .build()
+            val notifId = ERROR_NOTIFICATION_BASE_ID + (item.torrentId.hex.hashCode() and 0x0FFF)
+            notificationManager.notify(notifId, notification)
+        } catch (e: Exception) {
+            Lg.w(LogCategory.SERVICE, "Could not post error notification: ${e.message}")
+        }
     }
 
     private fun postTransferNotification(state: TransferNotificationState, rePromote: Boolean = false) {
@@ -468,15 +578,50 @@ class TorrentDownloadService : Service() {
                 openAppIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            val notification = NotificationCompat.Builder(this, COMPLETED_CHANNEL_ID)
+            val builder = NotificationCompat.Builder(this, COMPLETED_CHANNEL_ID)
                 .setContentTitle("Download Complete")
-                .setContentText("${item.name} (${FormatUtils.formatBytes(item.totalLength)})")
+                .setContentText("${item.name} • ${FormatUtils.formatBytes(item.totalLength)}")
+                .setStyle(
+                    NotificationCompat.BigTextStyle()
+                        .bigText("${item.name}\n${FormatUtils.formatBytes(item.totalLength)} verified and ready to open.")
+                )
                 .setSmallIcon(R.drawable.ic_notification)
+                .setColor(0xFF10E89A.toInt())
                 .setAutoCancel(true)
                 .setCategory(NotificationCompat.CATEGORY_STATUS)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setContentIntent(contentIntent)
-                .build()
+
+            resolveTargetUri(item)?.let { (uri, mime) ->
+                val openFileIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, mime)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                val openPi = PendingIntent.getActivity(
+                    this,
+                    (item.torrentId.hex + "_open").hashCode(),
+                    openFileIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val shareIntent = Intent.createChooser(
+                    Intent(Intent.ACTION_SEND).apply {
+                        type = mime
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    },
+                    "Share file"
+                )
+                val sharePi = PendingIntent.getActivity(
+                    this,
+                    (item.torrentId.hex + "_share").hashCode(),
+                    shareIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                builder.addAction(android.R.drawable.ic_menu_view, "Open", openPi)
+                builder.addAction(android.R.drawable.ic_menu_share, "Share", sharePi)
+            }
+
+            val notification = builder.build()
 
             val notifId = COMPLETED_NOTIFICATION_BASE_ID + (item.torrentId.hex.hashCode() and 0x0FFF)
             notificationManager.notify(notifId, notification)
@@ -510,6 +655,7 @@ class TorrentDownloadService : Service() {
             .setContentTitle(state.title)
             .setContentText(state.content)
             .setSmallIcon(R.drawable.ic_notification)
+            .setColor(0xFF00D4FF.toInt())
             .setOngoing(true)
             .setAutoCancel(false)
             .setOnlyAlertOnce(true)
@@ -522,6 +668,12 @@ class TorrentDownloadService : Service() {
             .addExtras(Bundle().apply {
                 putBoolean("android.requestPromotedOngoing", true)
             })
+
+        if (state.expandedLines.size > 1) {
+            val inbox = NotificationCompat.InboxStyle().setBigContentTitle(state.title)
+            state.expandedLines.forEach { inbox.addLine(it) }
+            builder.setStyle(inbox)
+        }
 
         if (!state.subText.isNullOrBlank()) {
             builder.setSubText(state.subText)
@@ -615,9 +767,20 @@ class TorrentDownloadService : Service() {
                     }
                 }
             }
+            ACTION_RETRY_TORRENT -> {
+                val hex = intent.getStringExtra(EXTRA_TORRENT_ID)
+                if (!hex.isNullOrBlank()) {
+                    serviceScope.launch {
+                        try {
+                            app.torrentRepository.resumeTorrent(com.nutorrent.core.model.TorrentId.fromHex(hex))
+                        } catch (_: Exception) {}
+                    }
+                }
+            }
             ACTION_STOP -> {
                 isStopping = true
                 releaseWakeAndWifiLocks()
+                NuTorrentTileService.requestUpdate(this)
                 ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
@@ -713,6 +876,7 @@ class TorrentDownloadService : Service() {
         isServiceRunning = false
         isStopping = false
         releaseWakeAndWifiLocks()
+        NuTorrentTileService.requestUpdate(this)
         serviceScope.cancel()
         Lg.d(LogCategory.SERVICE, "TorrentDownloadService destroyed cleanly.")
     }

@@ -86,13 +86,18 @@ fun OnboardingFlow(
     val pagerState = rememberPagerState(pageCount = { steps.size })
     val scope = rememberCoroutineScope()
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        com.nutorrent.ui.components.AtmosphericGlowBackdrop()
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
         // Top Skip Button
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -231,5 +236,6 @@ fun OnboardingFlow(
         }
 
         Spacer(modifier = Modifier.height(12.dp))
+        }
     }
 }

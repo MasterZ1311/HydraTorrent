@@ -399,73 +399,86 @@ fun StickyTransferSummaryHeader(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(22.dp))
+            .padding(16.dp)
     ) {
-        // State Badge & Category row
+        val isCompleteHero = sessionState.isFinished || sessionProgress.progressFraction >= 1f
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            StatusBadge(state = sessionState, pauseReason = pauseReason)
-            if (torrentItem.category.isNotBlank()) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    StatusBadge(state = sessionState, pauseReason = pauseReason)
+                    if (torrentItem.category.isNotBlank()) {
+                        Text(
+                            text = torrentItem.category.uppercase(),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "↓ ${FormatUtils.formatSpeed(sessionProgress.downloadSpeedBps)}",
+                        style = com.nutorrent.ui.theme.NuNumericStyle.copy(
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = "↑ ${FormatUtils.formatSpeed(sessionProgress.uploadSpeedBps)}",
+                        style = com.nutorrent.ui.theme.NuNumericStyle.copy(
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.tertiary
+                        )
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                val peersText = if (sessionProgress.totalPeers > 0) {
+                    "${sessionProgress.connectedPeers}/${sessionProgress.totalPeers} peers"
+                } else {
+                    "${sessionProgress.connectedPeers} peers"
+                }
+                val seedsText = if (sessionProgress.availableSeeds != null) {
+                    "${sessionProgress.availableSeeds} seeds"
+                } else if (sessionProgress.connectedSeeds > 0) {
+                    "${sessionProgress.connectedSeeds} seeds"
+                } else {
+                    "—"
+                }
                 Text(
-                    text = torrentItem.category.uppercase(),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontFamily = FontFamily.Monospace
+                    text = "$peersText · $seedsText",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-        }
 
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // Speeds Row: Visible immediately without requiring scrolling
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "↓ ${FormatUtils.formatSpeed(sessionProgress.downloadSpeedBps)}",
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(modifier = Modifier.width(16.dp))
-            Text(
-                text = "↑ ${FormatUtils.formatSpeed(sessionProgress.uploadSpeedBps)}",
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
-                color = NuSuccess
+            com.nutorrent.ui.components.ProgressRingGauge(
+                progress = sessionProgress.progressFraction,
+                isFinished = isCompleteHero,
+                size = 78.dp
             )
         }
-
-        Spacer(modifier = Modifier.height(4.dp))
-
-        // Swarm Metrics: Connected peers vs total known, and Available seeds collapsed compactly
-        val peersText = if (sessionProgress.totalPeers > 0) {
-            "${sessionProgress.connectedPeers} connected (${sessionProgress.totalPeers} known)"
-        } else {
-            "${sessionProgress.connectedPeers} connected"
-        }
-        val seedsText = if (sessionProgress.availableSeeds != null) {
-            "${sessionProgress.availableSeeds} available"
-        } else if (sessionProgress.connectedSeeds > 0) {
-            "${sessionProgress.connectedSeeds} connected"
-        } else {
-            "—"
-        }
-        Text(
-            text = "Peers: $peersText   ·   Seeds: $seedsText",
-            fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
 
         Spacer(modifier = Modifier.height(10.dp))
 
