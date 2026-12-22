@@ -18,3 +18,7 @@ app/build/
 *.pk8
 *.bak
 brag-output/
+release/
+*.apk
+*.aab
+mapping*.txt

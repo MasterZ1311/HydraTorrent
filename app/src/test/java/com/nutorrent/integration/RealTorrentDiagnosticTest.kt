@@ -11,14 +11,22 @@ import java.io.File
 
 class RealTorrentDiagnosticTest {
 
+    private fun loadTestTorrentBytes(): ByteArray? {
+        val stream = javaClass.classLoader?.getResourceAsStream("test.torrent")
+        if (stream != null) {
+            return stream.use { it.readBytes() }
+        }
+        val fallback = File("src/test/resources/test.torrent")
+        return if (fallback.exists()) fallback.readBytes() else null
+    }
+
     @Test
     fun inspectRealTorrent() = runBlocking {
-        val torrentFile = if (File("test.torrent").exists()) File("test.torrent") else File("../test.torrent")
-        if (!torrentFile.exists()) {
-            println("test.torrent does not exist at ${torrentFile.absolutePath}")
+        val bytes = loadTestTorrentBytes()
+        if (bytes == null) {
+            println("test.torrent resource not found on classpath")
             return@runBlocking
         }
-        val bytes = torrentFile.readBytes()
         val metadata = MetainfoParser.parse(bytes)
         println("=== REAL TORRENT METADATA ===")
         println("Name: ${metadata.name}")
@@ -61,9 +69,8 @@ class RealTorrentDiagnosticTest {
 
     @Test
     fun testLiveSwarmProgress() = runBlocking {
-        val torrentFile = if (File("test.torrent").exists()) File("test.torrent") else File("../test.torrent")
-        if (!torrentFile.exists()) return@runBlocking
-        val metadata = MetainfoParser.parse(torrentFile.readBytes())
+        val bytes = loadTestTorrentBytes() ?: return@runBlocking
+        val metadata = MetainfoParser.parse(bytes)
 
         val tempDir = File(System.getProperty("java.io.tmpdir"), "nutorrent_test_${System.currentTimeMillis()}")
         tempDir.mkdirs()

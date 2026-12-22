@@ -14,6 +14,7 @@
   <img src="https://img.shields.io/badge/Toolchain-JDK_25_%7C_AGP_9.5.3-10E89A?style=for-the-badge&logo=gradle&logoColor=black" alt="JDK 25" />
   <img src="https://img.shields.io/badge/UI-Jetpack_Compose-8B5CF6?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
   <img src="https://img.shields.io/badge/Tests-213%20Passed%20(46%20Suites)-00F5A0?style=for-the-badge" alt="Tests Passed" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-F59E0B?style=for-the-badge" alt="License" /></a>
 </p>
 
 ---
@@ -60,11 +61,11 @@ No advertising SDKs. No Firebase analytics. No user tracking. Ephemeral peer IDs
 | Build | Version | Size | Format | Link |
 |:---|:---|:---|:---|:---|
 | **CI Release / Debug Artifacts** | **`v1.0.5` (build 8)** | **3.08 MB** minified APK | APK / AAB | [⬇️ **Latest HydraTorrent CI Run**](https://github.com/MasterZ1311/HydraTorrent/actions/workflows/ci.yml) |
-| **Legacy Signed Release APK** | `v1.0.4` (build 7) | 2.86 MB | Signed APK | [`release/nutorrent-release.apk`](release/nutorrent-release.apk?raw=true) |
-| **Legacy Debug Universal APK** | `v1.0.4` (build 7) | 18.4 MB | Debug APK | [`release/nutorrent-debug.apk`](release/nutorrent-debug.apk?raw=true) |
-| **Legacy Google Play AAB** | `v1.0.4` (build 7) | 5.28 MB | AAB | [`release/nutorrent-1.0.4.aab`](release/nutorrent-1.0.4.aab) |
+| **Legacy Signed Release APK** | `v1.0.4` (build 7) | 2.86 MB | Signed APK | [⬇️ **GitHub Releases (`v1.0.4`)**](https://github.com/MasterZ1311/HydraTorrent/releases/tag/v1.0.4) |
+| **Legacy Debug Universal APK** | `v1.0.4` (build 7) | 17.89 MB | Debug APK | [⬇️ **GitHub Releases (`v1.0.4`)**](https://github.com/MasterZ1311/HydraTorrent/releases/tag/v1.0.4) |
+| **Legacy Google Play AAB** | `v1.0.4` (build 7) | 5.28 MB | AAB | [⬇️ **GitHub Releases (`v1.0.4`)**](https://github.com/MasterZ1311/HydraTorrent/releases/tag/v1.0.4) |
 
-> **Note:** The files inside `release/` are preserved `v1.0.4` keystore-signed artifacts. For `v1.0.5`, download the latest CI build artifacts or build and sign locally with your upload keystore.
+> **Note:** Prebuilt release artifacts (APKs, AABs, and R8 mapping files) are distributed exclusively through [GitHub Releases](https://github.com/MasterZ1311/HydraTorrent/releases) and CI workflow artifacts rather than committed to git. For `v1.0.5`, download the latest CI build artifacts or build and sign locally with your upload keystore.
 
 ---
 
@@ -121,6 +122,9 @@ com.nutorrent
 | [docs/MAGNET_AND_DHT.md](docs/MAGNET_AND_DHT.md) | Magnet URI parsing, `ut_metadata` pipeline, Kademlia DHT, BEP 27 isolation |
 | [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md) | JDK 25 / Gradle 9.7.1 build setup, project tree, test suites, migrations, OS integrations |
 | [docs/SECURITY.md](docs/SECURITY.md) | Threat model, path sanitization, parser limits, `FileProvider` rules, privacy transparency |
+| [SECURITY.md](SECURITY.md) | Vulnerability reporting policy & supported versions |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Contributor setup, PR workflow, and repository hygiene guidelines |
+| [LICENSE](LICENSE) | Apache License 2.0 ([third-party notices](docs/THIRD_PARTY_LICENSES.md)) |
 | [PRIVACY_POLICY.md](PRIVACY_POLICY.md) | Play Store privacy policy (zero tracking, community tracker sync, unencrypted TCP disclosure) |
 | [CHANGELOG.md](CHANGELOG.md) | Version-by-version release history |
 
