@@ -15,27 +15,27 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
-private val ObsidianDarkColorScheme = darkColorScheme(
-    primary = NuPrimary,
-    onPrimary = Color(0xFF00141C),
-    primaryContainer = NuDarkContainer,
-    onPrimaryContainer = NuPrimary,
-    secondary = NuElectricPurple,
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFF132638),
-    onSecondaryContainer = Color(0xFFBCE6F7),
+private val HydraCarbonDarkColorScheme = darkColorScheme(
+    primary = Color(0xFFF8FAFC),
+    onPrimary = NuDarkBackground,
+    primaryContainer = Color(0xFF1A2220),
+    onPrimaryContainer = Color(0xFFF8FAFC),
+    secondary = NuPrimary,
+    onSecondary = Color(0xFF041A12),
+    secondaryContainer = Color(0xFF0C261D),
+    onSecondaryContainer = NuNeonPlasma,
     tertiary = NuSuccess,
-    onTertiary = Color(0xFF002114),
-    tertiaryContainer = Color(0xFF0B2E22),
+    onTertiary = Color(0xFF041A12),
+    tertiaryContainer = Color(0xFF0B291E),
     onTertiaryContainer = NuSuccess,
     background = NuDarkBackground,
-    onBackground = Color(0xFFF1F5F9),
+    onBackground = Color(0xFFF4F4F5),
     surface = NuDarkSurface,
-    onSurface = Color(0xFFF1F5F9),
+    onSurface = Color(0xFFF4F4F5),
     surfaceVariant = NuDarkCard,
-    onSurfaceVariant = Color(0xFF94A3B8),
+    onSurfaceVariant = Color(0xFFA1A1AA),
     surfaceContainerLowest = NuDarkBackground,
-    surfaceContainerLow = Color(0xFF090E16),
+    surfaceContainerLow = Color(0xFF0B0D10),
     surfaceContainer = NuDarkSurface,
     surfaceContainerHigh = NuDarkCard,
     surfaceContainerHighest = NuDarkCardElevated,
@@ -45,44 +45,44 @@ private val ObsidianDarkColorScheme = darkColorScheme(
     onError = Color.White
 )
 
-private val AmoledDarkColorScheme = ObsidianDarkColorScheme.copy(
+private val AmoledDarkColorScheme = HydraCarbonDarkColorScheme.copy(
     background = NuAmoledBackground,
     surface = NuAmoledSurface,
     surfaceVariant = NuAmoledCard,
     surfaceContainerLowest = NuAmoledBackground,
-    surfaceContainerLow = Color(0xFF04060A),
+    surfaceContainerLow = Color(0xFF050608),
     surfaceContainer = NuAmoledSurface,
     surfaceContainerHigh = NuAmoledCard,
-    surfaceContainerHighest = Color(0xFF141C29),
+    surfaceContainerHighest = Color(0xFF181C23),
     outline = NuAmoledBorder
 )
 
-private val PorcelainLightColorScheme = lightColorScheme(
-    primary = NuPrimaryDark,
+private val HydraAlabasterLightColorScheme = lightColorScheme(
+    primary = Color(0xFF0B0D10),
     onPrimary = Color.White,
-    primaryContainer = NuPrimaryLightContainer,
-    onPrimaryContainer = Color(0xFF003B52),
+    primaryContainer = Color(0xFFE4E7EC),
+    onPrimaryContainer = Color(0xFF0B0D10),
     secondary = NuPrimaryDark,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFDCEEF5),
-    onSecondaryContainer = Color(0xFF0A394A),
+    secondaryContainer = NuPrimaryLightContainer,
+    onSecondaryContainer = Color(0xFF064E3B),
     tertiary = NuSuccessDark,
     onTertiary = Color.White,
     tertiaryContainer = Color(0xFFD1FAE5),
     onTertiaryContainer = Color(0xFF064E3B),
     background = NuLightBackground,
-    onBackground = Color(0xFF0B1220),
+    onBackground = Color(0xFF0B0D10),
     surface = NuLightSurface,
-    onSurface = Color(0xFF0B1220),
+    onSurface = Color(0xFF0B0D10),
     surfaceVariant = NuLightCard,
-    onSurfaceVariant = Color(0xFF475569),
+    onSurfaceVariant = Color(0xFF52525B),
     surfaceContainerLowest = NuLightSurface,
     surfaceContainerLow = NuLightBackground,
     surfaceContainer = NuLightCard,
-    surfaceContainerHigh = Color(0xFFE4EBF3),
+    surfaceContainerHigh = Color(0xFFE6E9EF),
     surfaceContainerHighest = NuLightTrack,
     outline = NuLightBorder,
-    outlineVariant = Color(0xFF94A3B8),
+    outlineVariant = Color(0xFFA1A1AA),
     error = NuErrorDark,
     onError = Color.White
 )
@@ -99,14 +99,14 @@ fun NuTorrentTheme(
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val base = if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
             if (darkTheme && amoledBlack) {
-                base.copy(background = Color.Black, surface = Color(0xFF08080A), surfaceContainerLowest = Color.Black)
+                base.copy(background = Color.Black, surface = Color(0xFF08090B), surfaceContainerLowest = Color.Black)
             } else {
                 base
             }
         }
         darkTheme && amoledBlack -> AmoledDarkColorScheme
-        darkTheme -> ObsidianDarkColorScheme
-        else -> PorcelainLightColorScheme
+        darkTheme -> HydraCarbonDarkColorScheme
+        else -> HydraAlabasterLightColorScheme
     }
 
     val view = LocalView.current

@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nutorrent.ui.theme.NuPrimary
 import com.nutorrent.ui.theme.NuSuccess
+import com.nutorrent.ui.theme.NuWarning
 import kotlinx.coroutines.launch
 
 private data class OnboardingStep(
@@ -74,7 +75,7 @@ fun OnboardingFlow(
             title = "Background Transfer Alerts",
             description = "Stay informed with a silent pinned progress notification while transfers run reliably in the background.",
             icon = Icons.Default.NotificationsActive,
-            accentColor = Color(0xFFFFB74D) // Amber
+            accentColor = NuWarning
         ),
         OnboardingStep(
             title = "Decentralized & Private",

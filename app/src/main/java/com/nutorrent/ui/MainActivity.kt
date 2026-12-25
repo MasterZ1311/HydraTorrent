@@ -74,7 +74,6 @@ import com.nutorrent.ui.states.InvalidMagnetScreen
 import com.nutorrent.ui.states.InvalidTorrentFileScreen
 import com.nutorrent.ui.states.RouteNotFoundScreen
 import com.nutorrent.ui.states.TorrentNotFoundScreen
-import com.nutorrent.ui.theme.NuCyberEmerald
 import com.nutorrent.ui.theme.NuDarkBackground
 import com.nutorrent.ui.theme.NuLightBackground
 import com.nutorrent.ui.theme.NuPrimary
@@ -678,7 +677,7 @@ fun NuAppSplashScreen(
 ) {
     val context = LocalContext.current
     val bg = if (isDarkTheme) NuDarkBackground else NuLightBackground
-    val subtitleColor = if (isDarkTheme) NuCyberEmerald else MaterialTheme.colorScheme.onSurfaceVariant
+    val subtitleColor = if (isDarkTheme) NuPrimary else MaterialTheme.colorScheme.secondary
     Box(
         modifier = Modifier
             .fillMaxSize()

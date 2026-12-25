@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.sp
 import com.nutorrent.core.device.NuHaptics
 import com.nutorrent.core.util.FormatUtils
 import com.nutorrent.ui.theme.NuElectricPurple
+import com.nutorrent.ui.theme.NuNeonPlasma
 import com.nutorrent.ui.theme.NuNumericStyle
 import com.nutorrent.ui.theme.NuPrimary
 import com.nutorrent.ui.theme.NuPrimaryDark
@@ -99,8 +100,8 @@ fun AtmosphericGlowBackdrop(
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     Canvas(modifier = modifier.fillMaxSize()) {
-        val topAlpha = if (isDark) 0.14f else 0.08f
-        val sideAlpha = if (isDark) 0.09f else 0.05f
+        val topAlpha = if (isDark) 0.08f else 0.05f
+        val sideAlpha = if (isDark) 0.12f else 0.06f
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(accentColor.copy(alpha = topAlpha), Color.Transparent),
@@ -477,12 +478,13 @@ fun FileCategoryIconTile(
         ext in setOf("iso", "img", "dmg", "bin") -> Icons.Default.Album to NuPrimary
         ext in setOf("zip", "rar", "7z", "tar", "gz", "xz") -> Icons.Default.FolderZip to NuWarning
         ext == "apk" -> Icons.Default.Android to NuSuccess
-        ext in setOf("pdf", "epub", "txt", "md", "doc", "docx", "csv") -> Icons.Default.Description to Color(0xFF38BDF8)
+        ext in setOf("pdf", "epub", "txt", "md", "doc", "docx", "csv") -> Icons.Default.Description to NuNeonPlasma
         else -> Icons.AutoMirrored.Filled.InsertDriveFile to MaterialTheme.colorScheme.primary
     }
     val tint = if (!isDark) {
         when (rawTint) {
             NuPrimary -> NuPrimaryDark
+            NuNeonPlasma -> NuPrimaryDark
             NuSuccess -> NuSuccessDark
             NuWarning -> NuWarningDark
             else -> rawTint

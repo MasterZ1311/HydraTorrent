@@ -32,7 +32,7 @@ Most Android torrent applications are clunky wrappers around decades-old native 
 
 **HydraTorrent reimagines the BitTorrent client from the ground up.**
 
-Built from a blank canvas in 100% pure idiomatic Kotlin, HydraTorrent combines non-blocking Coroutines, NIO socket channels, and reactive Flow pipelines into an ultra-lean Android application (`3.08 MB` minified release APK on `v1.0.5`). It pairs relentless engineering rigor with the **three-headed Hydra monolith brand** and an **Obsidian Electric / Cool Porcelain** Jetpack Compose interface featuring live Bezier throughput sparklines, Material You dynamic color, OLED True Black mode, a Quick Settings Tile, static App Shortcuts, Predictive Back, rich `InboxStyle` notifications, and Android LRA haptics.
+Built from a blank canvas in 100% pure idiomatic Kotlin, HydraTorrent combines non-blocking Coroutines, NIO socket channels, and reactive Flow pipelines into an ultra-lean Android application (`3.08 MB` minified release APK on `v1.0.5`). It pairs relentless engineering rigor with the **three-headed Hydra monolith brand** and a **Monochrome Hydra + Venom Emerald / Cool Alabaster** Jetpack Compose interface featuring live Bezier throughput sparklines, Material You dynamic color, OLED True Black mode, a Quick Settings Tile, static App Shortcuts, Predictive Back, rich `InboxStyle` notifications, and Android LRA haptics.
 
 ---
 
@@ -41,9 +41,9 @@ Built from a blank canvas in 100% pure idiomatic Kotlin, HydraTorrent combines n
 ### 1. The Pure Kotlin Engine
 No JNI bridges. No memory leaks. No mysterious C-level segmentation faults. Every byte of the BitTorrent protocol stack — Bencode codecs, Mainline Kademlia DHT, UPnP IGD NAT traversal, wire framing, BEP 27 private torrent isolation, and multi-file SAF/storage mappers — is written from scratch in Kotlin.
 
-### 2. Obsidian Electric UI & Native Android Craft
+### 2. Monochrome Hydra UI & Native Android Craft
 - **Brand Identity**: Custom three-headed Hydra crest across adaptive launcher icons, monochrome themed icons (`ic_launcher_monochrome.xml`), crisp `24dp` status-bar notification vectors (`ic_notification.xml`), Settings/Sidebar badges, and **`AnimatedNuLogo`** with counter-rotating dashed orbital rings.
-- **Live Telemetry & Themes**: `LiveThroughputHero` dual-series Bezier sparkline, tabular monospace speed readouts (`NuNumericStyle`), `ProgressRingGauge`, `FileCategoryIconTile`, `FloatingBottomDock`, **Obsidian Electric** dark mode, **Cool Porcelain** light mode, **OLED True Black**, and **Material You** dynamic color.
+- **Live Telemetry & Themes**: `LiveThroughputHero` dual-series Bezier sparkline, tabular monospace speed readouts (`NuNumericStyle`), `ProgressRingGauge`, `FileCategoryIconTile`, `FloatingBottomDock`, **Monochrome Hydra** dark mode, **Cool Alabaster** light mode, **OLED True Black**, and **Material You** dynamic color.
 - **OS Integrations**: `NuTorrentTileService` Quick Settings Tile, 4 static `shortcuts.xml` launcher shortcuts, Predictive Back, rich `InboxStyle` ongoing notification with `Open`/`Share` completion actions, and a dedicated `nutorrent_errors` alert channel.
 
 ### 3. Sensory Immersion: Sound & Touch

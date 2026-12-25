@@ -13,7 +13,7 @@
 
 ### Technology Stack
 - **Language & Toolchain**: JDK 25, Kotlin `2.3.20` (AGP `9.5.3` built-in Kotlin), KSP `2.3.16`
-- **UI Framework**: Jetpack Compose (BOM `2026.12.00`) + Material 3 (Obsidian Electric / Cool Porcelain / OLED True Black / Material You)
+- **UI Framework**: Jetpack Compose (BOM `2026.12.00`) + Material 3 (Monochrome Hydra + Venom Emerald / Cool Alabaster / OLED True Black / Material You)
 - **Architecture**: MVVM + Clean Architecture + Repository Pattern
 - **Concurrency**: Kotlin Coroutines `1.11.0` & Flow (`StateFlow`, `ChannelFlow`, `SupervisorJob`)
 - **Persistence**: Android Room SQLite `2.8.5` (`nutorrent.db`, Schema **v6**) with automated migrations via KSP

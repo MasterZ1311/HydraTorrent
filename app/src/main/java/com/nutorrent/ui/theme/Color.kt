@@ -2,46 +2,46 @@ package com.nutorrent.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Obsidian Electric — Signature Precision-Telemetry Dark Palette
-val NuDarkBackground = Color(0xFF05080D)
-val NuDarkSurface = Color(0xFF0C121B)
-val NuDarkCard = Color(0xFF121B28)
-val NuDarkCardElevated = Color(0xFF172233)
-val NuDarkBorder = Color(0xFF1E2D42)
-val NuDarkBorderBright = Color(0xFF2B415E)
-val NuDarkContainer = Color(0xFF0E2A3A)
+// Monochrome Hydra — Pure Carbon & Venom Emerald Dark Palette
+val NuDarkBackground = Color(0xFF08090B)
+val NuDarkSurface = Color(0xFF0F1115)
+val NuDarkCard = Color(0xFF15181E)
+val NuDarkCardElevated = Color(0xFF1C2028)
+val NuDarkBorder = Color(0xFF232730)
+val NuDarkBorderBright = Color(0xFF303643)
+val NuDarkContainer = Color(0xFF121C19)
 
 // True Black OLED Palette
 val NuAmoledBackground = Color(0xFF000000)
-val NuAmoledSurface = Color(0xFF070A0F)
-val NuAmoledCard = Color(0xFF0D131C)
-val NuAmoledBorder = Color(0xFF1A2535)
+val NuAmoledSurface = Color(0xFF08090B)
+val NuAmoledCard = Color(0xFF101216)
+val NuAmoledBorder = Color(0xFF1E222A)
 
-// Core Brand & Semantic Accents
-val NuPrimary = Color(0xFF00D4FF)          // Electric Cyan (Download / Primary in Dark)
-val NuPrimaryDark = Color(0xFF006B8F)      // Deep Cerulean (WCAG AA >= 4.5:1 on Light)
-val NuPrimaryLightContainer = Color(0xFFD6F2FB)
-val NuSecondary = Color(0xFF64748B)        // Cool Slate
-val NuSuccess = Color(0xFF10E89A)          // Cyber Emerald (Seed / Complete / Upload in Dark)
-val NuSuccessDark = Color(0xFF047857)      // Deep Emerald (WCAG AA >= 4.5:1 on Light)
-val NuWarning = Color(0xFFF59E0B)          // Solar Amber (Verifying / Warning in Dark)
+// Core Brand & Semantic Accents (Venom Emerald + Monochrome Zinc)
+val NuPrimary = Color(0xFF10B981)          // Venom Emerald (Active / Download Accent; readable on Dark & Light)
+val NuPrimaryDark = Color(0xFF047857)      // Deep Venom Emerald (WCAG AA >= 4.5:1 on Light)
+val NuPrimaryLightContainer = Color(0xFFD1FAE5)
+val NuSecondary = Color(0xFF71717A)        // Carbon Zinc
+val NuSuccess = Color(0xFF34D399)          // Bright Mint Emerald (Seed / Complete / Upload in Dark)
+val NuSuccessDark = Color(0xFF065F46)      // Forest Emerald (WCAG AA >= 4.5:1 on Light)
+val NuWarning = Color(0xFFF59E0B)          // Electric Amber (Verifying / Warning in Dark)
 val NuWarningDark = Color(0xFF9A5B00)      // Deep Amber (WCAG AA >= 4.5:1 on Light)
-val NuError = Color(0xFFF43F5E)            // Coral Rose (Error / Destructive)
-val NuErrorDark = Color(0xFFBE123C)        // Deep Crimson (WCAG AA on Light)
+val NuError = Color(0xFFEF4444)            // Crimson (Error / Destructive)
+val NuErrorDark = Color(0xFFB91C1C)        // Deep Crimson (WCAG AA >= 4.5:1 on Light)
 
 // Expressive Telemetry & Category Accents
-val NuElectricPurple = Color(0xFF8B5CF6)   // Metadata / DHT / Trackers
-val NuNeonPlasma = Color(0xFF38BDF8)       // Secondary cyan glow
-val NuCyberEmerald = Color(0xFF00F5A0)     // Peak upload / complete pulse
-val NuGlassCard = Color(0xD9121B28)
-val NuGlassBorder = Color(0x4000D4FF)
-val NuGlowCyan = Color(0x3300D4FF)
-val NuGlowSuccess = Color(0x3310E89A)
-val NuGlowPurple = Color(0x338B5CF6)
+val NuElectricPurple = Color(0xFFA1A1AA)   // Silver Zinc (Metadata / Video / Trackers — monochrome Hydra)
+val NuNeonPlasma = Color(0xFF6EE7B7)       // Soft Venom Glow (Secondary emerald highlight)
+val NuCyberEmerald = Color(0xFF34D399)     // Peak upload / complete pulse
+val NuGlassCard = Color(0xD915181E)
+val NuGlassBorder = Color(0x4010B981)
+val NuGlowCyan = Color(0x2E10B981)
+val NuGlowSuccess = Color(0x2E34D399)
+val NuGlowPurple = Color(0x24FFFFFF)
 
-// Cool Porcelain — Crisp High-Contrast Light Palette
-val NuLightBackground = Color(0xFFF4F7FB)
+// Cool Alabaster — Crisp High-Contrast Light Palette
+val NuLightBackground = Color(0xFFF7F8FA)
 val NuLightSurface = Color(0xFFFFFFFF)
-val NuLightCard = Color(0xFFEDF2F8)
-val NuLightBorder = Color(0xFFDCE4EE)
-val NuLightTrack = Color(0xFFCBD5E1)
+val NuLightCard = Color(0xFFEFF1F5)
+val NuLightBorder = Color(0xFFE2E6EC)
+val NuLightTrack = Color(0xFFCBD2DC)

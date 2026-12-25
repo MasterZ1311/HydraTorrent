@@ -786,7 +786,7 @@ fun AnimatedNuLogo(
     }
 
     val primaryColor = NuPrimary
-    val accentColor = if (isTransferActive) NuCyberEmerald else NuPrimaryDark
+    val accentColor = if (isTransferActive) NuCyberEmerald else MaterialTheme.colorScheme.outlineVariant
 
     Box(
         modifier = modifier
