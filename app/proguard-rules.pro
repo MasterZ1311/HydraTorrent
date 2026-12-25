@@ -1,4 +1,4 @@
-# Proguard rules for NuTorrent release builds
+# Proguard rules for HydraTorrent release builds
 
 # Preserve line numbers and source files for Google Play Console deobfuscation
 -renamesourcefileattribute SourceFile

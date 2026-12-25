@@ -72,7 +72,7 @@ class RealTorrentDiagnosticTest {
         val bytes = loadTestTorrentBytes() ?: return@runBlocking
         val metadata = MetainfoParser.parse(bytes)
 
-        val tempDir = File(System.getProperty("java.io.tmpdir"), "nutorrent_test_${System.currentTimeMillis()}")
+        val tempDir = File(System.getProperty("java.io.tmpdir"), "hydratorrent_test_${System.currentTimeMillis()}")
         tempDir.mkdirs()
         tempDir.deleteOnExit()
 

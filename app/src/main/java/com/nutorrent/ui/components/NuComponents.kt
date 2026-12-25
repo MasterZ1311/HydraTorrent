@@ -719,7 +719,7 @@ fun BatchActionBar(
 }
 
 /**
- * Cyber-Kinetic Animated NuTorrent Logo with smooth GPU-accelerated motion:
+ * Cyber-Kinetic Animated HydraTorrent Logo with smooth GPU-accelerated motion:
  * - Dual counter-rotating dashed orbital rings.
  * - Reactive pulse glow (speed increases when active torrent transfers occur).
  * - Floating micro-bobbing physics.
@@ -875,7 +875,7 @@ fun AnimatedNuLogo(
 }
 
 /**
- * Stylish cyber-kinetic loading state featuring the animated NuTorrent logo,
+ * Stylish cyber-kinetic loading state featuring the animated HydraTorrent logo,
  * expanding pulse sonar rings, and status text.
  */
 @Composable

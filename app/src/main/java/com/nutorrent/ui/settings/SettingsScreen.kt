@@ -132,7 +132,7 @@ fun SettingsScreen(
                     if (isDefault) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "App-specific storage (Android/data/com.nutorrent/files/NuTorrent). Files are removed on uninstall and hidden in some file managers. Use 'Change Folder' for public Downloads.",
+                            text = "App-specific storage (removed on uninstall and hidden in some file managers). Use 'Change Folder' for public Downloads.",
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             lineHeight = 15.sp
@@ -197,7 +197,7 @@ fun SettingsScreen(
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("Reset to Default Storage (NuTorrent)", fontSize = 12.sp)
+                            Text("Reset to Default Storage (HydraTorrent)", fontSize = 12.sp)
                         }
                     }
 

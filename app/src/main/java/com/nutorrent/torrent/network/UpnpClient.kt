@@ -39,7 +39,7 @@ object UpnpClient {
             if (context != null) {
                 try {
                     val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-                    multicastLock = wm?.createMulticastLock("nutorrent_upnp_lock")?.apply {
+                    multicastLock = wm?.createMulticastLock("hydratorrent_upnp_lock")?.apply {
                         setReferenceCounted(false)
                         acquire()
                     }

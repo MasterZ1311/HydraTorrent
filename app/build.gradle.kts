@@ -35,7 +35,7 @@ android {
             val keystorePath = System.getenv("KEYSTORE_FILE")
                 ?: (project.findProperty("KEYSTORE_FILE") as? String)
                 ?: localProps.getProperty("KEYSTORE_FILE")
-            // Explicit configuration required: do not automatically bind to nutorrent-release.jks
+            // Explicit configuration required: do not automatically bind to a default release keystore
             val keystoreFile = if (!keystorePath.isNullOrEmpty()) file(keystorePath) else null
             storeFile = keystoreFile
             storePassword = System.getenv("KEYSTORE_PASSWORD")

@@ -1665,7 +1665,7 @@ fun EmptyHomeState(
                     Column {
                         Text("Local Storage", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                         Text(
-                            "Files are saved to your device's internal storage in the 'NuTorrent' directory and are accessible at any time via Settings.",
+                            "Files are saved to your device's internal HydraTorrent app storage and are accessible at any time via Settings.",
                             fontSize = 11.sp,
                             lineHeight = 16.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant

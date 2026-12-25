@@ -21,42 +21,42 @@ object Lg {
     fun d(category: LogCategory, message: String) {
         if (isDebugEnabled) {
             try {
-                Log.d("nutorrent/${category.name}", message)
+                Log.d("hydratorrent/${category.name}", message)
             } catch (e: Throwable) {
-                println("[DEBUG] nutorrent/${category.name}: $message")
+                println("[DEBUG] hydratorrent/${category.name}: $message")
             }
         }
     }
 
     fun i(category: LogCategory, message: String) {
         try {
-            Log.i("nutorrent/${category.name}", message)
+            Log.i("hydratorrent/${category.name}", message)
         } catch (e: Throwable) {
-            println("[INFO] nutorrent/${category.name}: $message")
+            println("[INFO] hydratorrent/${category.name}: $message")
         }
     }
 
     fun w(category: LogCategory, message: String, throwable: Throwable? = null) {
         try {
             if (throwable != null) {
-                Log.w("nutorrent/${category.name}", message, throwable)
+                Log.w("hydratorrent/${category.name}", message, throwable)
             } else {
-                Log.w("nutorrent/${category.name}", message)
+                Log.w("hydratorrent/${category.name}", message)
             }
         } catch (e: Throwable) {
-            println("[WARN] nutorrent/${category.name}: $message ${throwable?.message ?: ""}")
+            println("[WARN] hydratorrent/${category.name}: $message ${throwable?.message ?: ""}")
         }
     }
 
     fun e(category: LogCategory, message: String, throwable: Throwable? = null) {
         try {
             if (throwable != null) {
-                Log.e("nutorrent/${category.name}", message, throwable)
+                Log.e("hydratorrent/${category.name}", message, throwable)
             } else {
-                Log.e("nutorrent/${category.name}", message)
+                Log.e("hydratorrent/${category.name}", message)
             }
         } catch (e: Throwable) {
-            println("[ERROR] nutorrent/${category.name}: $message ${throwable?.message ?: ""}")
+            println("[ERROR] hydratorrent/${category.name}: $message ${throwable?.message ?: ""}")
         }
     }
 }

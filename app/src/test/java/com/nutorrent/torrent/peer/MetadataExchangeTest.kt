@@ -12,7 +12,7 @@ class MetadataExchangeTest {
         val handshake = ExtensionHandshake(
             extensions = mapOf("ut_metadata" to 1, "ut_pex" to 2),
             metadataSize = 32768,
-            clientVersion = "NuTorrent 1.0.0",
+            clientVersion = "HydraTorrent 1.0.5",
             port = 6881
         )
         val bytes = handshake.toBencodeBytes()
@@ -21,7 +21,7 @@ class MetadataExchangeTest {
         assertEquals(1, parsed.extensions["ut_metadata"])
         assertEquals(2, parsed.extensions["ut_pex"])
         assertEquals(32768, parsed.metadataSize)
-        assertEquals("NuTorrent 1.0.0", parsed.clientVersion)
+        assertEquals("HydraTorrent 1.0.5", parsed.clientVersion)
         assertEquals(6881, parsed.port)
     }
 

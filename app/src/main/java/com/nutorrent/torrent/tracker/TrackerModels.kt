@@ -9,7 +9,7 @@ import java.security.SecureRandom
  */
 object PeerIdGenerator {
     private val random = SecureRandom()
-    private const val PREFIX = "-NU1000-" // NU = NuTorrent 1.0.0
+    private const val PREFIX = "-NU1000-" // Legacy BEP 20 prefix kept for swarm continuity
 
     fun generate(): ByteArray {
         val peerId = ByteArray(20)

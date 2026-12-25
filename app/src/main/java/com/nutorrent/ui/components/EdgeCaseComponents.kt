@@ -475,7 +475,7 @@ fun InfoTroubleshootBadge(
 }
 
 /**
- * Common template layout for all Edge Case Pages in NuTorrent.
+ * Common template layout for all Edge Case Pages in HydraTorrent.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

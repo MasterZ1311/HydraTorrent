@@ -35,7 +35,7 @@ class EdgeCaseDetailsTest {
                 categoryBadge = "404 // NOT FOUND",
                 simpleHeadline = "Torrent Not Found",
                 simpleGlance = "We couldn't locate this torrent in your download list.",
-                whatHappened = "NuTorrent searched your active database for swarm hash, but no active record matches.",
+                whatHappened = "HydraTorrent searched your active database for swarm hash, but no active record matches.",
                 whyItHappened = listOf(
                     "The torrent was deleted or removed from your library.",
                     "A link contained a typo or truncated hash."
