@@ -64,6 +64,17 @@ class TorrentEngine(
 
     private var statsJob: Job? = null
 
+    @Volatile
+    var autoStopOnComplete: Boolean = true
+        private set
+
+    @Volatile
+    var isLpdEnabled: Boolean = true
+        private set
+
+    @Volatile
+    private var networkSubsystemsStarted: Boolean = false
+
     var isWifiOnly: Boolean = false
         private set
 
@@ -85,23 +96,64 @@ class TorrentEngine(
                 // Ignore invalid hex
             }
         }
-        lpdSubsystem.start()
-        dhtNode.start()
+        startStatsTicker()
+    }
 
+    @Synchronized
+    fun ensureNetworkSubsystemsStarted() {
+        if (networkSubsystemsStarted) return
+        networkSubsystemsStarted = true
+        if (isLpdEnabled) {
+            lpdSubsystem.start()
+        }
+        dhtNode.start()
         val listenPort = incomingPeerServer.start()
         if (listenPort > 0) {
             engineScope.launch {
                 com.hydratorrent.torrent.network.UpnpClient.forwardPort(listenPort, context)
             }
         }
+    }
 
-        startStatsTicker()
+    @Synchronized
+    fun stopNetworkSubsystemsIfIdle() {
+        val anyActive = sessions.values.any { it.state.value.isActive } || metadataFetchers.isNotEmpty()
+        if (anyActive || !networkSubsystemsStarted) return
+        stopNetworkSubsystemsNow()
+    }
+
+    @Synchronized
+    fun stopNetworkSubsystemsNow() {
+        networkSubsystemsStarted = false
+        lpdSubsystem.stop()
+        dhtNode.stop()
+        val portToRelease = incomingPeerServer.boundPort
+        incomingPeerServer.stop()
+        if (portToRelease > 0) {
+            engineScope.launch {
+                com.hydratorrent.torrent.network.UpnpClient.deletePortMapping(portToRelease)
+            }
+        }
+    }
+
+    fun setAutoStopOnComplete(enabled: Boolean) {
+        autoStopOnComplete = enabled
+        for (session in sessions.values) {
+            session.autoStopOnComplete = enabled
+        }
     }
 
     private fun startStatsTicker() {
         statsJob?.cancel()
         statsJob = engineScope.launch {
             while (isActive) {
+                val anyActive = sessions.values.any { it.state.value.isActive }
+                if (!anyActive) {
+                    if (_totalDownloadSpeedBps.value != 0L) _totalDownloadSpeedBps.value = 0L
+                    if (_totalUploadSpeedBps.value != 0L) _totalUploadSpeedBps.value = 0L
+                    delay(5000L)
+                    continue
+                }
                 delay(1000L)
                 var sumDown = 0L
                 var sumUp = 0L
@@ -125,9 +177,9 @@ class TorrentEngine(
         val allocatedPeerLimit = governor.allocatePeerLimit(defaultMaxPeerConnections, sessions.size + 1)
         val port = if (incomingPeerServer.boundPort > 0) incomingPeerServer.boundPort else 6881
         val session = if (trackerClient != null) {
-            TorrentSession(metadata, storage, trackerClient, engineScope, allocatedPeerLimit, bandwidthManager, dhtNode = dhtNode, listenPort = port, initialPeers = initialPeers, rawInfoBytes = rawInfoBytes)
+            TorrentSession(metadata, storage, trackerClient, engineScope, allocatedPeerLimit, bandwidthManager, dhtNode = dhtNode, listenPort = port, initialPeers = initialPeers, rawInfoBytes = rawInfoBytes, autoStopOnComplete = autoStopOnComplete)
         } else {
-            TorrentSession(metadata, storage, scope = engineScope, maxPeerConnections = allocatedPeerLimit, bandwidthManager = bandwidthManager, dhtNode = dhtNode, listenPort = port, initialPeers = initialPeers, rawInfoBytes = rawInfoBytes)
+            TorrentSession(metadata, storage, scope = engineScope, maxPeerConnections = allocatedPeerLimit, bandwidthManager = bandwidthManager, dhtNode = dhtNode, listenPort = port, initialPeers = initialPeers, rawInfoBytes = rawInfoBytes, autoStopOnComplete = autoStopOnComplete)
         }
 
         val id = metadata.torrentId
@@ -143,11 +195,12 @@ class TorrentEngine(
 
         session.onStateChanged = { _ ->
             processQueue()
+            stopNetworkSubsystemsIfIdle()
         }
 
         observeSessionState(session)
         syncState()
-        if (!metadata.isPrivate) {
+        if (!metadata.isPrivate && networkSubsystemsStarted && isLpdEnabled) {
             engineScope.launch {
                 lpdSubsystem.announce(metadata.torrentId.hex)
             }
@@ -230,6 +283,7 @@ class TorrentEngine(
             s.isActive && s != TorrentState.SEEDING
         }
         if (governor.canStartDownload(activeDownloads)) {
+            ensureNetworkSubsystemsStarted()
             session.start()
         } else {
             session.setQueued()
@@ -442,7 +496,8 @@ class TorrentEngine(
     }
 
     fun setLpdEnabled(enabled: Boolean) {
-        if (enabled) {
+        isLpdEnabled = enabled
+        if (enabled && networkSubsystemsStarted) {
             lpdSubsystem.start()
         } else {
             lpdSubsystem.stop()
@@ -463,6 +518,7 @@ class TorrentEngine(
         onFailed: (suspend (String) -> Unit)? = null,
         onResolved: suspend (TorrentMetadata, ByteArray, Set<com.hydratorrent.core.model.PeerEndpoint>) -> Unit
     ): com.hydratorrent.torrent.metadata.MagnetMetadataFetcher {
+        ensureNetworkSubsystemsStarted()
         metadataFetchers[torrentId]?.stop()
         incomingPeerServer.unregisterSession(torrentId.bytes)
         val port = if (incomingPeerServer.boundPort > 0) incomingPeerServer.boundPort else 6881
@@ -480,6 +536,7 @@ class TorrentEngine(
                 incomingPeerServer.unregisterSession(torrentId.bytes)
                 metadataFetchers.remove(torrentId)
                 _metadataFetchersFlow.value = metadataFetchers.toMap()
+                stopNetworkSubsystemsIfIdle()
                 onFailed?.invoke(reason)
             },
             onResolved = { meta, raw, discoveredPeers ->
@@ -506,7 +563,28 @@ class TorrentEngine(
         metadataFetchers.remove(torrentId)?.let {
             it.stop()
             _metadataFetchersFlow.value = metadataFetchers.toMap()
+            stopNetworkSubsystemsIfIdle()
         }
+    }
+
+    /**
+     * Pauses all active sessions and metadata fetches and stops network sockets without destroying
+     * the session list (used when clearing the app from Recents or tapping Stop All & Exit).
+     */
+    fun pauseAllForExit() {
+        for (fetcher in metadataFetchers.values) {
+            fetcher.stop()
+        }
+        metadataFetchers.clear()
+        _metadataFetchersFlow.value = emptyMap()
+        for (session in sessions.values) {
+            if (session.state.value.isActive) {
+                session.pause(com.hydratorrent.core.model.PauseReason.USER_MANUAL)
+            }
+        }
+        _totalDownloadSpeedBps.value = 0L
+        _totalUploadSpeedBps.value = 0L
+        stopNetworkSubsystemsNow()
     }
 
     fun getMetadataFetcher(torrentId: TorrentId): com.hydratorrent.torrent.metadata.MagnetMetadataFetcher? = metadataFetchers[torrentId]

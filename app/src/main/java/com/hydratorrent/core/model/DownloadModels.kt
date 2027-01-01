@@ -34,11 +34,15 @@ data class TorrentProgress(
     val totalPeers: Int = 0,
     val connectedSeeds: Int = 0,
     val availableSeeds: Int? = null,
-    val usefulDownloadSpeedBps: Long = 0
+    val usefulDownloadSpeedBps: Long = 0,
+    val wantedBytesTotal: Long = 0,
+    val wantedBytesComplete: Long = 0
 ) {
-    val progressFraction: Float = if (totalBytes > 0) {
-        (verifiedBytes.toDouble() / totalBytes.toDouble()).coerceIn(0.0, 1.0).toFloat()
-    } else 0f
+    val progressFraction: Float = when {
+        wantedBytesTotal > 0L -> (wantedBytesComplete.toDouble() / wantedBytesTotal.toDouble()).coerceIn(0.0, 1.0).toFloat()
+        totalBytes > 0L -> (verifiedBytes.toDouble() / totalBytes.toDouble()).coerceIn(0.0, 1.0).toFloat()
+        else -> 0f
+    }
 
     val progressPercent: Int = (progressFraction * 100).toInt()
 

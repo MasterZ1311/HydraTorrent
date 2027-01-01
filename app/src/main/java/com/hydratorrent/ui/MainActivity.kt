@@ -35,9 +35,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -130,6 +138,7 @@ class MainActivity : ComponentActivity() {
         }
 
         val app = application as HydraTorrentApplication
+        app.clearShutdownFlag()
         val settingsRepo = app.settingsRepository
 
         val initialThemeDark = when (settingsRepo.settings.value.themeMode) {
@@ -210,10 +219,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 LaunchedEffect(Unit) {
-                    if (!splashCompleted) {
-                        kotlinx.coroutines.delay(280)
-                        splashCompleted = true
-                    }
+                    // Splash drives its own one-shot animation and invokes onDismiss() on completion.
                 }
 
                 Surface(
@@ -237,10 +243,12 @@ class MainActivity : ComponentActivity() {
                         androidx.compose.animation.AnimatedVisibility(
                             visible = !splashCompleted,
                             enter = fadeIn(),
-                            exit = fadeOut(tween(220)) + scaleOut(targetScale = 1.04f, animationSpec = tween(220))
+                            exit = fadeOut(tween(240)) + scaleOut(targetScale = 1.03f, animationSpec = tween(240))
                         ) {
                             HydraAppSplashScreen(
                                 isDarkTheme = isDarkTheme,
+                                isAmoledBlack = userSettings.amoledBlackEnabled,
+                                isDynamicColor = userSettings.dynamicColorEnabled,
                                 onDismiss = { splashCompleted = true }
                             )
                         }
@@ -673,11 +681,130 @@ fun HydraTorrentAppNavigation(
 @Composable
 fun HydraAppSplashScreen(
     isDarkTheme: Boolean = true,
+    isAmoledBlack: Boolean = false,
+    isDynamicColor: Boolean = false,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val bg = if (isDarkTheme) HydraDarkBackground else HydraLightBackground
-    val subtitleColor = if (isDarkTheme) HydraPrimary else MaterialTheme.colorScheme.secondary
+    val scheme = MaterialTheme.colorScheme
+    val bg = scheme.background
+    val titleColor = scheme.primary
+    val subtitleColor = when {
+        isDynamicColor -> scheme.secondary
+        isAmoledBlack && isDarkTheme -> com.hydratorrent.ui.theme.HydraOrchid
+        isDarkTheme -> com.hydratorrent.ui.theme.HydraCream
+        else -> com.hydratorrent.ui.theme.HydraSuccessDark
+    }
+    val ringColor = scheme.primary
+    val sweepStops = remember(isDarkTheme, isAmoledBlack, isDynamicColor, scheme) {
+        when {
+            isDynamicColor -> listOf(
+                scheme.onSurface,
+                scheme.secondary,
+                scheme.primary,
+                scheme.tertiary,
+                scheme.onSurface
+            )
+            !isDarkTheme -> listOf(
+                com.hydratorrent.ui.theme.HydraPrimaryDark,
+                com.hydratorrent.ui.theme.HydraSecondary,
+                HydraPrimary,
+                com.hydratorrent.ui.theme.HydraSuccessDark,
+                com.hydratorrent.ui.theme.HydraPrimaryDark
+            )
+            isAmoledBlack -> listOf(
+                com.hydratorrent.ui.theme.HydraLightSurface,
+                com.hydratorrent.ui.theme.HydraOrchid,
+                HydraPrimary,
+                com.hydratorrent.ui.theme.HydraPrimaryDark,
+                com.hydratorrent.ui.theme.HydraLightSurface
+            )
+            else -> listOf(
+                com.hydratorrent.ui.theme.HydraLightSurface,
+                com.hydratorrent.ui.theme.HydraOrchid,
+                HydraPrimary,
+                com.hydratorrent.ui.theme.HydraDarkBorderBright,
+                com.hydratorrent.ui.theme.HydraLightSurface
+            )
+        }
+    }
+    val barBrush = remember(sweepStops) {
+        androidx.compose.ui.graphics.Brush.horizontalGradient(
+            colors = listOf(sweepStops[3], sweepStops[1], sweepStops[2], sweepStops[0])
+        )
+    }
+    val bloomPrimary = if (isDynamicColor) scheme.primary else HydraPrimary
+    val bloomSecondary = if (isDynamicColor) scheme.secondary else if (isDarkTheme) com.hydratorrent.ui.theme.HydraOrchid else com.hydratorrent.ui.theme.HydraPrimaryDark
+
+    val reduceMotion = remember(context) {
+        try {
+            android.provider.Settings.Global.getFloat(
+                context.contentResolver,
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            ) == 0f
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    val logoAlpha = remember { androidx.compose.animation.core.Animatable(if (reduceMotion) 1f else 0f) }
+    val logoScale = remember { androidx.compose.animation.core.Animatable(if (reduceMotion) 1f else 0.84f) }
+    val logoOffsetY = remember { androidx.compose.animation.core.Animatable(if (reduceMotion) 0f else 14f) }
+    val sweepProgress = remember { androidx.compose.animation.core.Animatable(if (reduceMotion) 1f else 0f) }
+    val ringProgress = remember { androidx.compose.animation.core.Animatable(if (reduceMotion) 1f else 0f) }
+    val glowAlpha = remember { androidx.compose.animation.core.Animatable(if (reduceMotion) 0.35f else 0f) }
+    val titleProgress = remember { androidx.compose.animation.core.Animatable(if (reduceMotion) 1f else 0f) }
+    val subProgress = remember { androidx.compose.animation.core.Animatable(if (reduceMotion) 1f else 0f) }
+    val barProgress = remember { androidx.compose.animation.core.Animatable(if (reduceMotion) 1f else 0f) }
+
+    LaunchedEffect(Unit) {
+        if (reduceMotion) {
+            kotlinx.coroutines.delay(180L)
+            onDismiss()
+            return@LaunchedEffect
+        }
+        val easingOut = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+        val easingRing = androidx.compose.animation.core.CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
+
+        launch {
+            logoAlpha.animateTo(1f, tween(340, easing = easingOut))
+        }
+        launch {
+            logoScale.animateTo(1.03f, tween(380, easing = easingOut))
+            logoScale.animateTo(1f, tween(220, easing = easingOut))
+        }
+        launch {
+            logoOffsetY.animateTo(-2f, tween(380, easing = easingOut))
+            logoOffsetY.animateTo(0f, tween(220, easing = easingOut))
+        }
+        launch {
+            glowAlpha.animateTo(1f, tween(450, easing = easingOut))
+            glowAlpha.animateTo(0.35f, tween(550, easing = easingOut))
+        }
+        launch {
+            kotlinx.coroutines.delay(100L)
+            sweepProgress.animateTo(1f, tween(1050, easing = easingOut))
+        }
+        launch {
+            kotlinx.coroutines.delay(120L)
+            ringProgress.animateTo(1f, tween(1150, easing = easingRing))
+        }
+        launch {
+            kotlinx.coroutines.delay(520L)
+            titleProgress.animateTo(1f, tween(580, easing = easingOut))
+        }
+        launch {
+            kotlinx.coroutines.delay(690L)
+            subProgress.animateTo(1f, tween(480, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        }
+        launch {
+            barProgress.animateTo(1f, tween(1300, easing = androidx.compose.animation.core.CubicBezierEasing(0.25f, 0.46f, 0.45f, 0.94f)))
+        }
+        kotlinx.coroutines.delay(1380L)
+        onDismiss()
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -691,34 +818,146 @@ fun HydraAppSplashScreen(
             },
         contentAlignment = Alignment.Center
     ) {
-        com.hydratorrent.ui.components.AtmosphericGlowBackdrop()
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            AnimatedHydraLogo(
-                size = 96.dp,
-                isTransferActive = true,
-                interactive = false
-            )
-            Spacer(modifier = Modifier.height(24.dp))
+            Box(
+                modifier = Modifier.size(136.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                // Soft one-shot radial bloom behind crest
+                androidx.compose.foundation.Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = glowAlpha.value }
+                ) {
+                    val r = size.minDimension * 0.65f
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                bloomPrimary.copy(alpha = 0.28f),
+                                bloomSecondary.copy(alpha = 0.14f),
+                                Color.Transparent
+                            ),
+                            center = center,
+                            radius = r
+                        ),
+                        radius = r,
+                        center = center
+                    )
+                }
+
+                // Single expanding crest ring (one-shot, zero looping)
+                val ringScale = 0.72f + (0.76f * ringProgress.value)
+                val ringAlpha = when {
+                    ringProgress.value < 0.28f -> (ringProgress.value / 0.28f) * 0.72f
+                    else -> ((1f - ringProgress.value) / 0.72f) * 0.72f
+                }.coerceIn(0f, 1f)
+                androidx.compose.foundation.Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = ringScale
+                            scaleY = ringScale
+                            alpha = ringAlpha
+                        }
+                ) {
+                    drawCircle(
+                        color = ringColor,
+                        radius = size.minDimension * 0.38f,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx())
+                    )
+                }
+
+                // Real Hydra mark vector with one-shot diagonal color-theme sweep (SrcIn mask)
+                val density = androidx.compose.ui.platform.LocalDensity.current
+                val offsetYPx = with(density) { logoOffsetY.value.dp.toPx() }
+                androidx.compose.foundation.Image(
+                    painter = androidx.compose.ui.res.painterResource(com.hydratorrent.R.drawable.ic_launcher_monochrome),
+                    contentDescription = "HydraTorrent Logo",
+                    modifier = Modifier
+                        .size(104.dp)
+                        .graphicsLayer {
+                            alpha = logoAlpha.value
+                            scaleX = logoScale.value
+                            scaleY = logoScale.value
+                            translationY = offsetYPx
+                            compositingStrategy = CompositingStrategy.Offscreen
+                        }
+                        .drawWithContent {
+                            drawContent()
+                            val w = size.width
+                            val h = size.height
+                            val startX = (-w * 1.1f) + (w * 2.4f * sweepProgress.value)
+                            val endX = startX + (w * 1.25f)
+                            drawRect(
+                                brush = Brush.linearGradient(
+                                    colors = sweepStops,
+                                    start = androidx.compose.ui.geometry.Offset(startX, 0f),
+                                    end = androidx.compose.ui.geometry.Offset(endX, h)
+                                ),
+                                blendMode = BlendMode.SrcIn
+                            )
+                        }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            val t = titleProgress.value
+            val titleOffsetYPx = with(androidx.compose.ui.platform.LocalDensity.current) { ((1f - t) * 10f).dp.toPx() }
             Text(
                 text = "HydraTorrent",
                 style = MaterialTheme.typography.headlineMedium.copy(
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.5).sp
+                    letterSpacing = (2.0f - (2.5f * t)).sp
                 ),
-                color = MaterialTheme.colorScheme.primary
+                color = titleColor,
+                modifier = Modifier.graphicsLayer {
+                    alpha = t.coerceIn(0f, 1f)
+                    translationY = titleOffsetYPx
+                }
             )
-            Spacer(modifier = Modifier.height(8.dp))
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            val spVal = subProgress.value
+            val subOffsetYPx = with(androidx.compose.ui.platform.LocalDensity.current) { ((1f - spVal) * 6f).dp.toPx() }
             Text(
-                text = "PURE KOTLIN BITTORRENT ENGINE",
+                text = "FAST • AD-FREE • TRANSPARENT",
                 style = MaterialTheme.typography.labelSmall.copy(
                     letterSpacing = 1.6.sp,
                     fontWeight = FontWeight.SemiBold
                 ),
-                color = subtitleColor
+                color = subtitleColor,
+                modifier = Modifier.graphicsLayer {
+                    alpha = (spVal * 0.85f).coerceIn(0f, 1f)
+                    translationY = subOffsetYPx
+                }
             )
+        }
+
+        // Bottom hairline one-shot progress ribbon
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(2.dp)
+                .background(
+                    if (isDarkTheme) Color.White.copy(alpha = 0.10f)
+                    else com.hydratorrent.ui.theme.HydraPrimaryDark.copy(alpha = 0.12f)
+                )
+        ) {
+            androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+                val filledWidth = size.width * barProgress.value.coerceIn(0f, 1f)
+                if (filledWidth > 0f) {
+                    drawRect(
+                        brush = barBrush,
+                        size = androidx.compose.ui.geometry.Size(filledWidth, size.height)
+                    )
+                }
+            }
         }
     }
 }

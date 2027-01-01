@@ -51,13 +51,19 @@ class TorrentSession(
     val dhtNode: com.hydratorrent.torrent.dht.DhtNode? = null,
     val listenPort: Int = 6881,
     val initialPeers: Collection<com.hydratorrent.core.model.PeerEndpoint> = emptyList(),
-    val rawInfoBytes: ByteArray? = null
+    val rawInfoBytes: ByteArray? = null,
+    @Volatile var autoStopOnComplete: Boolean = true
 ) {
+    companion object {
+        const val MAX_PIECE_FAILURES = 5
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     private val trackerDispatcher = Dispatchers.IO.limitedParallelism(8)
     @OptIn(ExperimentalCoroutinesApi::class)
     private val verifyDispatcher = Dispatchers.Default.limitedParallelism(2)
     private val inFlightIoJobs = ConcurrentHashMap.newKeySet<Job>()
+    private val pieceFailureCounts = ConcurrentHashMap<Int, Int>()
     private val completionFired = java.util.concurrent.atomic.AtomicBoolean(false)
     private val isDisposed = java.util.concurrent.atomic.AtomicBoolean(false)
     private val nextAnnounceDueMs = ConcurrentHashMap<String, Long>()
@@ -272,13 +278,20 @@ class TorrentSession(
                         return@launch
                     }
                     if (!MessageDigest.isEqual(computedHash, pendingVerification.expectedHash)) {
-                        Lg.w(LogCategory.PIECE, "[VERIFY] piece=${pendingVerification.pieceIndex} FAIL")
+                        val fails = (pieceFailureCounts[pendingVerification.pieceIndex] ?: 0) + 1
+                        pieceFailureCounts[pendingVerification.pieceIndex] = fails
+                        Lg.w(LogCategory.PIECE, "[VERIFY] piece=${pendingVerification.pieceIndex} FAIL ($fails/$MAX_PIECE_FAILURES)")
                         pieceManager.onPieceVerificationFailed(pendingVerification.pieceIndex)
+                        if (fails >= MAX_PIECE_FAILURES) {
+                            setError(AppError.CorruptPiece(pendingVerification.pieceIndex))
+                            return@launch
+                        }
                         for (activePeer in peerManager.getActiveConnections()) {
                             requestWorkForPeer(activePeer)
                         }
                         return@launch
                     }
+                    pieceFailureCounts.remove(pendingVerification.pieceIndex)
                     if (isDisposed.get() || !_state.value.isActive) {
                         pieceManager.onPieceVerificationFailed(pendingVerification.pieceIndex)
                         return@launch
@@ -474,10 +487,10 @@ class TorrentSession(
             val targetState = if (isFullyCompleted) {
                 completionFired.set(true)
                 fastResumeSeeding()
-                TorrentState.SEEDING
+                if (autoStopOnComplete) TorrentState.COMPLETED else TorrentState.SEEDING
             } else if (pieceManager.isComplete() && pieceManager.completedPiecesCount > 0) {
                 completionFired.set(true)
-                TorrentState.SEEDING
+                if (autoStopOnComplete) TorrentState.COMPLETED else TorrentState.SEEDING
             } else if (cachedResume != null && (cachedResume.completedPieces > 0 || pieceManager.completedPiecesCount > 0)) {
                 if (pieceManager.completedPiecesCount == 0 && cachedResume.bitfield.isNotEmpty()) {
                     pieceManager.restoreFromBitfield(cachedResume.bitfield)
@@ -485,9 +498,15 @@ class TorrentSession(
                 _verificationProgress.value = 1f
                 _progress.value = _progress.value.copy(
                     verifiedBytes = pieceManager.verifiedBytes,
-                    completedPieces = pieceManager.completedPiecesCount
+                    completedPieces = pieceManager.completedPiecesCount,
+                    wantedBytesTotal = pieceManager.getWantedBytesTotal(),
+                    wantedBytesComplete = pieceManager.getWantedBytesComplete()
                 )
-                if (pieceManager.isComplete()) TorrentState.SEEDING else TorrentState.DISCOVERING_PEERS
+                if (pieceManager.isComplete()) {
+                    if (autoStopOnComplete) TorrentState.COMPLETED else TorrentState.SEEDING
+                } else {
+                    TorrentState.DISCOVERING_PEERS
+                }
             } else {
                 // New torrent or uncached: start directly in DISCOVERING_PEERS without flashing VERIFYING
                 completionFired.set(false)
@@ -503,6 +522,11 @@ class TorrentSession(
 
         Lg.i(LogCategory.ENGINE, "[TORRENT_STATE] ${metadata.name} -> ${plan.targetState}")
         onStateChanged?.invoke(plan.targetState)
+
+        // If already finished and autoStopOnComplete is enabled, stay stopped without starting loops/peers.
+        if (plan.targetState == TorrentState.COMPLETED) {
+            return
+        }
 
         val cachedResume = plan.cachedResume
         val isAlreadyComplete = plan.isAlreadyComplete
@@ -593,83 +617,96 @@ class TorrentSession(
                 if (!isActive || _state.value == TorrentState.PAUSED || _state.value == TorrentState.QUEUED || _state.value == TorrentState.ERROR) return@launch
 
                 if (pieceManager.isComplete()) {
+                    if (autoStopOnComplete) {
+                        onDownloadCompleted()
+                        return@launch
+                    }
                     setState(TorrentState.SEEDING)
                 } else if (_state.value == TorrentState.DISCOVERING_PEERS || _state.value == TorrentState.VERIFYING) {
                     setState(TorrentState.DOWNLOADING)
                 }
 
                 ensureActive()
-                if (!isActive || _state.value == TorrentState.PAUSED || _state.value == TorrentState.QUEUED || _state.value == TorrentState.ERROR) return@launch
+                if (!isActive || _state.value == TorrentState.PAUSED || _state.value == TorrentState.QUEUED || _state.value == TorrentState.ERROR || _state.value == TorrentState.COMPLETED) return@launch
 
                 startStatsTicker()
                 launch { announceToTrackers(TrackerEvent.STARTED) }
-                queryDhtForPeers()
-                peerManager.reconnectIfNeeded()
-                for (peer in peerManager.getActiveConnections()) {
-                    requestWorkForPeer(peer)
+                if (_state.value != TorrentState.SEEDING) {
+                    queryDhtForPeers()
+                    peerManager.reconnectIfNeeded()
+                    for (peer in peerManager.getActiveConnections()) {
+                        requestWorkForPeer(peer)
+                    }
                 }
 
-                // Periodic maintenance loop: choking, peer reconnects, stalled request recovery, peer cycling, PEX
+                // Periodic maintenance loop: gentle when seeding (no outbound dial storm), responsive when downloading
                 var loopCounter = 0
                 while (isActive && (_state.value == TorrentState.DOWNLOADING || _state.value == TorrentState.SEEDING || _state.value == TorrentState.DISCOVERING_PEERS)) {
+                    val isSeedingNow = _state.value == TorrentState.SEEDING
                     val isLowPeers = peerManager.activeCount < 8
-                    val delayMs = if (isLowPeers) 2500L else 5000L
+                    val delayMs = when {
+                        isSeedingNow -> 15_000L
+                        isLowPeers -> 2500L
+                        else -> 5000L
+                    }
                     delay(delayMs)
                     loopCounter++
-                    uploadManager.updateChoking(peerManager.getActiveConnections(), isSeeding = _state.value == TorrentState.SEEDING)
-                    
-                    peerManager.reconnectIfNeeded()
+                    uploadManager.updateChoking(peerManager.getActiveConnections(), isSeeding = isSeedingNow)
+
+                    if (!isSeedingNow) {
+                        peerManager.reconnectIfNeeded()
+                    }
 
                     // Stalled Request Recovery:
                     // Sweep requests that have stalled (> 7s) so blocks can be reassigned immediately to fast seeders
                     val now = System.currentTimeMillis()
                     val active = peerManager.getActiveConnections()
-                    for (p in active) {
-                        val stalled = p.sweepStalledRequests(7_000L)
-                        if (stalled.isNotEmpty()) {
-                            for (req in stalled) {
-                                pieceManager.onBlockRequestFailed(req.pieceIndex, req.beginOffset)
+                    if (!isSeedingNow) {
+                        for (p in active) {
+                            val stalled = p.sweepStalledRequests(7_000L)
+                            if (stalled.isNotEmpty()) {
+                                for (req in stalled) {
+                                    pieceManager.onBlockRequestFailed(req.pieceIndex, req.beginOffset)
+                                }
                             }
                         }
-                    }
 
-                    // Feed any peers with spare pipeline capacity or newly freed blocks
-                    if (_state.value == TorrentState.DOWNLOADING || _state.value == TorrentState.DISCOVERING_PEERS) {
+                        // Feed any peers with spare pipeline capacity or newly freed blocks
                         for (p in active) {
                             if (!p.isChokingUs || p.allowedFastPieces.isNotEmpty()) {
                                 requestWorkForPeer(p)
                             }
                         }
-                    }
 
-                    // Aggressive Peer Cycling:
-                    // Disconnect peers that have kept us choked for > 25s with no in-flight requests,
-                    // so that fresh peer candidates can be rotated in.
-                    val hasQueuedCandidates = peerManager.totalKnownCount > peerManager.activeCount
-                    for (peer in active) {
-                        if (peer.isChokingUs &&
-                            peer.pendingRequests.isEmpty() &&
-                            peer.chokeReceivedAt > 0L &&
-                            (now - peer.chokeReceivedAt) > 25_000L &&
-                            peer.allowedFastPieces.isEmpty() &&
-                            hasQueuedCandidates
-                        ) {
-                            Lg.d(LogCategory.PEER, "[CYCLE] Cycling choked peer ${peer.endpoint} (choked for ${(now - peer.chokeReceivedAt)/1000}s)")
-                            peer.disconnect()
+                        // Aggressive Peer Cycling:
+                        // Disconnect peers that have kept us choked for > 25s with no in-flight requests,
+                        // so that fresh peer candidates can be rotated in.
+                        val hasQueuedCandidates = peerManager.totalKnownCount > peerManager.activeCount
+                        for (peer in active) {
+                            if (peer.isChokingUs &&
+                                peer.pendingRequests.isEmpty() &&
+                                peer.chokeReceivedAt > 0L &&
+                                (now - peer.chokeReceivedAt) > 25_000L &&
+                                peer.allowedFastPieces.isEmpty() &&
+                                hasQueuedCandidates
+                            ) {
+                                Lg.d(LogCategory.PEER, "[CYCLE] Cycling choked peer ${peer.endpoint} (choked for ${(now - peer.chokeReceivedAt)/1000}s)")
+                                peer.disconnect()
+                            }
                         }
                     }
 
                     val isDownloading = _state.value == TorrentState.DOWNLOADING || _state.value == TorrentState.DISCOVERING_PEERS
                     val isStalledOrLow = isDownloading && (_progress.value.downloadSpeedBps == 0L || peerManager.activeCount < 8)
 
-                    // Respect tracker intervalSeconds / minIntervalSeconds instead of spamming every 15s
+                    // Respect tracker intervalSeconds / minIntervalSeconds instead of spamming
                     if (isStalledOrLow && loopCounter % 12 == 0) {
                         launch { announceToTrackers(TrackerEvent.REGULAR, forceAll = false) }
                         if (!metadata.isPrivate) queryDhtForPeers()
-                    } else if (_state.value == TorrentState.SEEDING && loopCounter % 24 == 0) {
+                    } else if (isSeedingNow && loopCounter % 8 == 0) {
                         launch { announceToTrackers(TrackerEvent.REGULAR, forceAll = false) }
                     }
-                    if (!metadata.isPrivate && loopCounter % 20 == 0) {
+                    if (!metadata.isPrivate && !isSeedingNow && loopCounter % 20 == 0) {
                         val endpoints = peerManager.getConnectedEndpoints()
                         peerManager.broadcastPex(
                             PexMessage(
@@ -875,7 +912,9 @@ class TorrentSession(
             completedPieces = pieceManager.completedPiecesCount,
             etaSeconds = eta,
             connectedPeers = peerManager.activeCount,
-            totalPeers = peerManager.totalKnownCount
+            totalPeers = peerManager.totalKnownCount,
+            wantedBytesTotal = pieceManager.getWantedBytesTotal(),
+            wantedBytesComplete = pieceManager.getWantedBytesComplete()
         )
     }
 
@@ -883,9 +922,10 @@ class TorrentSession(
         statsJob?.cancel()
         statsJob = scope.launch(Dispatchers.Default) {
             while (isActive) {
-                delay(1000L) // 1 second ticker
-
                 val isSeeding = _state.value == TorrentState.SEEDING
+                val activePeers = peerManager.activeCount
+                delay(if (isSeeding && activePeers == 0) 5000L else 1000L)
+
                 val rawSpeed = if (isSeeding) 0L else speedCalculator.addSample(totalRawDownloadedBytes.get())
                 val usefulSpeed = if (isSeeding) 0L else usefulSpeedCalculator.addSample(pieceManager.getWantedBytesComplete())
                 val uploadSpeed = uploadSpeedCalculator.addSample(uploadManager.totalUploadedBytes.get())
@@ -910,7 +950,9 @@ class TorrentSession(
                     totalPeers = peerManager.totalKnownCount,
                     connectedSeeds = connSeeds,
                     availableSeeds = availSeeds,
-                    usefulDownloadSpeedBps = usefulSpeed
+                    usefulDownloadSpeedBps = usefulSpeed,
+                    wantedBytesTotal = pieceManager.getWantedBytesTotal(),
+                    wantedBytesComplete = pieceManager.getWantedBytesComplete()
                 )
 
                 _peers.value = peerManager.getPeerStateInfos()
@@ -921,15 +963,11 @@ class TorrentSession(
     private suspend fun onDownloadCompleted() {
         if (!completionFired.compareAndSet(false, true)) return
         val allPiecesComplete = pieceManager.completedPiecesCount == metadata.piecesCount
-        setState(TorrentState.SEEDING)
+        val wantedTotal = pieceManager.getWantedBytesTotal()
+        val wantedDone = pieceManager.getWantedBytesComplete()
+        val targetState = if (autoStopOnComplete) TorrentState.COMPLETED else TorrentState.SEEDING
+
         _lastError.value = null
-        _progress.value = _progress.value.copy(
-            verifiedBytes = if (allPiecesComplete) metadata.totalLength else pieceManager.verifiedBytes,
-            completedPieces = pieceManager.completedPiecesCount,
-            downloadSpeedBps = 0L,
-            etaSeconds = null
-        )
-        Lg.i(LogCategory.ENGINE, "Torrent ${metadata.name} completed selected download (pieces=${pieceManager.completedPiecesCount}/${metadata.piecesCount}). Now SEEDING!")
         FastResumeManager.save(
             FastResumeData(
                 infoHash = metadata.torrentId.hex,
@@ -941,7 +979,52 @@ class TorrentSession(
                 bitfield = pieceManager.ourBitfield.bytes.clone()
             )
         )
-        announceToTrackers(TrackerEvent.COMPLETED)
+
+        if (autoStopOnComplete) {
+            try {
+                kotlinx.coroutines.withTimeoutOrNull(3000L) {
+                    announceToTrackers(TrackerEvent.COMPLETED)
+                }
+            } catch (_: Throwable) {}
+            synchronized(this) {
+                isDisposed.set(true)
+                activeJob?.cancel()
+                statsJob?.cancel()
+                announceJob?.cancel()
+                dhtJob?.cancel()
+                peerManager.disconnectAll()
+                storage.close()
+                _pauseReason.value = PauseReason.NONE
+                _state.value = TorrentState.COMPLETED
+                _progress.value = _progress.value.copy(
+                    verifiedBytes = if (allPiecesComplete) metadata.totalLength else pieceManager.verifiedBytes,
+                    completedPieces = pieceManager.completedPiecesCount,
+                    downloadSpeedBps = 0L,
+                    usefulDownloadSpeedBps = 0L,
+                    uploadSpeedBps = 0L,
+                    etaSeconds = null,
+                    connectedPeers = 0,
+                    wantedBytesTotal = wantedTotal,
+                    wantedBytesComplete = wantedDone
+                )
+                _peers.value = emptyList()
+            }
+            Lg.i(LogCategory.ENGINE, "Torrent ${metadata.name} completed selected download (pieces=${pieceManager.completedPiecesCount}/${metadata.piecesCount}). Stopped cleanly (autoStopOnComplete=true).")
+            onStateChanged?.invoke(TorrentState.COMPLETED)
+        } else {
+            setState(targetState)
+            _progress.value = _progress.value.copy(
+                verifiedBytes = if (allPiecesComplete) metadata.totalLength else pieceManager.verifiedBytes,
+                completedPieces = pieceManager.completedPiecesCount,
+                downloadSpeedBps = 0L,
+                usefulDownloadSpeedBps = 0L,
+                etaSeconds = null,
+                wantedBytesTotal = wantedTotal,
+                wantedBytesComplete = wantedDone
+            )
+            Lg.i(LogCategory.ENGINE, "Torrent ${metadata.name} completed selected download (pieces=${pieceManager.completedPiecesCount}/${metadata.piecesCount}). Now SEEDING!")
+            announceToTrackers(TrackerEvent.COMPLETED)
+        }
     }
 
     fun pause(reason: PauseReason = PauseReason.USER_MANUAL) {
@@ -992,7 +1075,8 @@ class TorrentSession(
     }
 
     fun resume() {
-        if (_state.value == TorrentState.PAUSED || _state.value == TorrentState.ERROR || _state.value == TorrentState.QUEUED) {
+        if (_state.value == TorrentState.PAUSED || _state.value == TorrentState.ERROR || _state.value == TorrentState.QUEUED || _state.value == TorrentState.COMPLETED) {
+            pieceFailureCounts.clear()
             _lastError.value = null
             _pauseReason.value = PauseReason.NONE
             start()

@@ -135,9 +135,9 @@ class TorrentRepository(
                     val sessState = session.state.value
                     val sessProgress = session.progress.value
                     val isDone = sessState == TorrentState.SEEDING || sessState == TorrentState.COMPLETED
-                    if (isDone && (entity.state != TorrentState.SEEDING.name || !entity.isCompleted)) {
+                    if (isDone && (entity.state != sessState.name || !entity.isCompleted)) {
                         scope.launch(Dispatchers.IO) {
-                            dao.updateStateAndCompletion(entity.infoHash, TorrentState.SEEDING.name, true)
+                            dao.updateStateAndCompletion(entity.infoHash, sessState.name, true)
                             dao.updateProgressCache(
                                 entity.infoHash,
                                 sessProgress.completedPieces,
@@ -359,6 +359,7 @@ class TorrentRepository(
         session.applySelectedFiles(selectedFileIndices)
 
         if (autoStart) {
+            (context.applicationContext as? com.hydratorrent.HydraTorrentApplication)?.clearShutdownFlag()
             com.hydratorrent.service.TorrentDownloadService.start(context, ensurePinned = true)
             engine.startOrQueue(metadata.torrentId)
         }
@@ -408,6 +409,7 @@ class TorrentRepository(
         dao.insertTorrentWithFilesAndTrackers(entity, emptyList(), trackerEntities)
 
         if (autoStart) {
+            (context.applicationContext as? com.hydratorrent.HydraTorrentApplication)?.clearShutdownFlag()
             com.hydratorrent.service.TorrentDownloadService.start(context, ensurePinned = true)
             startMagnetMetadataFetch(
                 torrentId = magnet.torrentId,
@@ -521,6 +523,20 @@ class TorrentRepository(
         engine.pauseSession(torrentId)
     }
 
+    /**
+     * Marks all currently active/fetching transfers as PAUSED in Room DB during clean exit
+     * so they do not auto-restart or keep the service alive.
+     */
+    suspend fun persistPausedStatesForExit() = withContext(Dispatchers.IO) {
+        val all = dao.getAllTorrents()
+        for (entity in all) {
+            val st = runCatching { TorrentState.valueOf(entity.state) }.getOrNull()
+            if (st != null && st.isActive && st != TorrentState.COMPLETED) {
+                dao.updateState(entity.infoHash, TorrentState.PAUSED.name)
+            }
+        }
+    }
+
     suspend fun resumeTorrent(torrentId: TorrentId) = withContext(Dispatchers.IO) {
         val entity = dao.getTorrent(torrentId.hex)
         var effectiveDest = entity?.destinationPath ?: ""
@@ -541,6 +557,7 @@ class TorrentRepository(
             }.getOrNull()
             val trackers = (dao.getTrackersForTorrent(entity.infoHash).map { it.url } + (parsedMagnet?.trackers ?: emptyList())).distinct()
             val selected = decodeSelectedFiles(entity.selectedFiles, 0) ?: parsedMagnet?.selectedIndices?.takeIf { it.isNotEmpty() }?.toSet()
+            (context.applicationContext as? com.hydratorrent.HydraTorrentApplication)?.clearShutdownFlag()
             com.hydratorrent.service.TorrentDownloadService.start(context, ensurePinned = true)
             startMagnetMetadataFetch(
                 torrentId = torrentId,
@@ -557,6 +574,7 @@ class TorrentRepository(
 
         dao.updateLastError(torrentId.hex, null)
         dao.updateState(torrentId.hex, TorrentState.DOWNLOADING.name)
+        (context.applicationContext as? com.hydratorrent.HydraTorrentApplication)?.clearShutdownFlag()
         com.hydratorrent.service.TorrentDownloadService.start(context, ensurePinned = true)
         if (engine.getSession(torrentId) == null && entity != null && !entity.isMagnet) {
             val storedRawBytes = loadRawTorrentBytes(entity)

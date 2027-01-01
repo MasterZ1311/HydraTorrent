@@ -124,7 +124,7 @@ fun StatusBadge(
     val isLiveActive = state == TorrentState.DOWNLOADING ||
             state == TorrentState.FETCHING_METADATA ||
             state == TorrentState.DISCOVERING_PEERS ||
-            state == TorrentState.SEEDING
+            state == TorrentState.VERIFYING
 
     val infiniteTransition = rememberInfiniteTransition(label = "badgePulse")
     val dotPulseScale by if (isLiveActive) {

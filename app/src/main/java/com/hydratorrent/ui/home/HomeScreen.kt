@@ -494,7 +494,7 @@ fun HomeScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 AnimatedHydraLogo(
                                     size = 30.dp,
-                                    isTransferActive = downloadingCount > 0 || seedingCount > 0,
+                                    isTransferActive = downloadingCount > 0,
                                     interactive = true,
                                     onClick = { showEngineStatusDialog = true }
                                 )

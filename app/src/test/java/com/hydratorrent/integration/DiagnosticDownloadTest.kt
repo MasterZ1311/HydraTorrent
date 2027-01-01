@@ -154,7 +154,8 @@ class DiagnosticDownloadTest {
             }
         }
 
-        assertEquals(TorrentState.SEEDING, session.state.value)
+        assertEquals(TorrentState.COMPLETED, session.state.value)
+        assertFalse(session.state.value.isActive)
         assertEquals(totalLen.toLong(), session.progress.value.verifiedBytes)
 
         session.stop()

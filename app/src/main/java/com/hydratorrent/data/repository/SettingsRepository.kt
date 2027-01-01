@@ -25,6 +25,8 @@ data class UserSettings(
     val schedulerEndHour: Int = 22,
     val schedulerSpeedLimitBps: Long = 512 * 1024L,
     val enableLpd: Boolean = true,
+    val stopWhenClearedFromRecents: Boolean = true,
+    val autoStopOnComplete: Boolean = true,
     val enableHaptics: Boolean = true,
     val enableSoundEffects: Boolean = true,
     val themeMode: String = "SYSTEM", // "SYSTEM", "LIGHT", "DARK"
@@ -82,6 +84,8 @@ class SettingsRepository(private val context: Context) {
             schedulerEndHour = prefs.getInt("scheduler_end_hour", 22).coerceIn(0, 23),
             schedulerSpeedLimitBps = prefs.getLong("scheduler_speed_limit", 512 * 1024L),
             enableLpd = prefs.getBoolean("enable_lpd", true),
+            stopWhenClearedFromRecents = prefs.getBoolean("stop_when_cleared_from_recents", true),
+            autoStopOnComplete = prefs.getBoolean("auto_stop_on_complete", true),
             enableHaptics = prefs.getBoolean("enable_haptics", true),
             enableSoundEffects = prefs.getBoolean("enable_sound_effects", true),
             themeMode = prefs.getString("theme_mode", "SYSTEM") ?: "SYSTEM",
@@ -116,6 +120,8 @@ class SettingsRepository(private val context: Context) {
             .putInt("scheduler_end_hour", newSettings.schedulerEndHour)
             .putLong("scheduler_speed_limit", newSettings.schedulerSpeedLimitBps)
             .putBoolean("enable_lpd", newSettings.enableLpd)
+            .putBoolean("stop_when_cleared_from_recents", newSettings.stopWhenClearedFromRecents)
+            .putBoolean("auto_stop_on_complete", newSettings.autoStopOnComplete)
             .putBoolean("enable_haptics", newSettings.enableHaptics)
             .putBoolean("enable_sound_effects", newSettings.enableSoundEffects)
             .putString("theme_mode", newSettings.themeMode)

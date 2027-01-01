@@ -214,24 +214,33 @@ class TorrentDownloadService : Service() {
 
     private fun acquireWakeAndWifiLocks() {
         try {
+            val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
             if (wakeLock == null) {
-                val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
                 wakeLock = powerManager?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "HydraTorrent:DownloadWakeLock")?.apply {
                     setReferenceCounted(false)
-                    acquire(24 * 60 * 60 * 1000L)
+                }
+            }
+            // Bounded 30-minute wake lock (renewed only while active download work is ongoing)
+            wakeLock?.let { wl ->
+                if (!wl.isHeld) {
+                    wl.acquire(30 * 60 * 1000L)
                 }
             }
             if (wifiLock == null) {
                 val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                @Suppress("DEPRECATION")
                 val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                    WifiManager.WIFI_MODE_FULL_HIGH_PERF
                 } else {
-                    @Suppress("DEPRECATION")
                     WifiManager.WIFI_MODE_FULL
                 }
                 wifiLock = wifiManager?.createWifiLock(mode, "HydraTorrent:DownloadWifiLock")?.apply {
                     setReferenceCounted(false)
-                    acquire()
+                }
+            }
+            wifiLock?.let { lock ->
+                if (!lock.isHeld) {
+                    lock.acquire()
                 }
             }
         } catch (e: Exception) {
@@ -324,12 +333,11 @@ class TorrentDownloadService : Service() {
         isStopping = false
         notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         createNotificationChannels()
-        acquireWakeAndWifiLocks()
         val initialState = TransferNotificationState(
             title = "HydraTorrent",
-            content = "Running background transfers...",
+            content = "Preparing transfers...",
             progressPercent = 0,
-            indeterminate = true,
+            indeterminate = false,
             showProgress = false,
             showPauseAll = true,
             showResumeAll = false
@@ -395,6 +403,17 @@ class TorrentDownloadService : Service() {
         ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
     }
 
+    private fun hasActiveDownloadWork(app: HydraTorrentApplication): Boolean {
+        val repoDownloading = app.torrentRepository.torrentsList.value.any {
+            it.state.isActive && it.state != TorrentState.SEEDING
+        }
+        val sessionDownloading = app.torrentEngine.activeSessionsFlow.value.any {
+            it.state.value.isActive && it.state.value != TorrentState.SEEDING
+        }
+        val metadataActive = app.torrentEngine.metadataFetchersFlow.value.isNotEmpty()
+        return repoDownloading || sessionDownloading || metadataActive
+    }
+
     private fun hasActiveEngineWork(app: HydraTorrentApplication): Boolean {
         val repoActive = app.torrentRepository.torrentsList.value.any { it.state.isActive }
         val sessionActive = app.torrentEngine.activeSessionsFlow.value.any { it.state.value.isActive }
@@ -424,7 +443,8 @@ class TorrentDownloadService : Service() {
 
                 if (notificationState == null && !engineBusy) {
                     // Grace period before stopping to avoid flapping between magnet resolution / queued items
-                    delay(5000L)
+                    releaseWakeAndWifiLocks()
+                    delay(3000L)
                     if (!hasActiveEngineWork(app)) {
                         Lg.d(LogCategory.SERVICE, "No active torrent transfers after grace period. Stopping foreground service.")
                         isStopping = true
@@ -435,7 +455,13 @@ class TorrentDownloadService : Service() {
                     }
                 } else {
                     isStopping = false
-                    acquireWakeAndWifiLocks()
+                    // Only hold CPU WakeLock and Wi-Fi lock while actively downloading/verifying/fetching metadata.
+                    // Never hold wake/Wi-Fi locks continuously while seeding-only or idle!
+                    if (hasActiveDownloadWork(app)) {
+                        acquireWakeAndWifiLocks()
+                    } else {
+                        releaseWakeAndWifiLocks()
+                    }
                 }
 
                 if (notificationState != null) {
@@ -721,14 +747,18 @@ class TorrentDownloadService : Service() {
         val app = application as HydraTorrentApplication
 
         if (intent?.action != ACTION_STOP) {
-            acquireWakeAndWifiLocks()
+            if (hasActiveDownloadWork(app)) {
+                acquireWakeAndWifiLocks()
+            } else {
+                releaseWakeAndWifiLocks()
+            }
             val currentState = NotificationFormatter.buildTransferState(app.torrentRepository.torrentsList.value)
                 ?: lastNotificationState
                 ?: TransferNotificationState(
                     title = "HydraTorrent",
-                    content = "Running background transfers...",
+                    content = "Preparing transfers...",
                     progressPercent = 0,
-                    indeterminate = true,
+                    indeterminate = false,
                     showProgress = false,
                     showPauseAll = true,
                     showResumeAll = false
@@ -738,7 +768,7 @@ class TorrentDownloadService : Service() {
 
         when (intent?.action) {
             ACTION_REPOST_NOTIFICATION -> {
-                if (hasActiveEngineWork(app)) {
+                if (!app.isShuttingDown && hasActiveEngineWork(app)) {
                     val refreshed = NotificationFormatter.buildTransferState(app.torrentRepository.torrentsList.value)
                         ?: lastNotificationState
                     if (refreshed != null) {
@@ -786,13 +816,24 @@ class TorrentDownloadService : Service() {
                 stopSelf()
             }
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
         val app = application as HydraTorrentApplication
-        // Persist fast-resume snapshots immediately and keep foreground service alive for active transfers
+        val shouldStop = app.settingsRepository.settings.value.stopWhenClearedFromRecents
+        if (shouldStop) {
+            Lg.i(LogCategory.SERVICE, "App cleared from recents and stopWhenClearedFromRecents=true; shutting down cleanly.")
+            isStopping = true
+            app.shutdownAppForExit()
+            releaseWakeAndWifiLocks()
+            HydraTorrentTileService.requestUpdate(this)
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return
+        }
+        // User opted into keeping background downloads alive: persist fast-resume snapshots and keep active service
         for (session in app.torrentEngine.activeSessionsFlow.value) {
             if (session.pieceManager.completedPiecesCount > 0) {
                 FastResumeManager.save(
@@ -809,13 +850,22 @@ class TorrentDownloadService : Service() {
             }
         }
         if (hasActiveEngineWork(app)) {
-            acquireWakeAndWifiLocks()
+            if (hasActiveDownloadWork(app)) {
+                acquireWakeAndWifiLocks()
+            } else {
+                releaseWakeAndWifiLocks()
+            }
             val refreshed = NotificationFormatter.buildTransferState(app.torrentRepository.torrentsList.value)
                 ?: lastNotificationState
             if (refreshed != null) {
                 postTransferNotification(refreshed, rePromote = true)
             }
-            Lg.i(LogCategory.SERVICE, "App removed from recents while transfers active; continuing background service.")
+            Lg.i(LogCategory.SERVICE, "App removed from recents while transfers active; continuing background service (user opted in).")
+        } else {
+            isStopping = true
+            releaseWakeAndWifiLocks()
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            stopSelf()
         }
     }
 

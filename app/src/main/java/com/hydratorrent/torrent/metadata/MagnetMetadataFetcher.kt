@@ -201,22 +201,38 @@ class MagnetMetadataFetcher(
             }
         }
 
-        // 5. Watchdog for connection maintenance, stalled piece recovery, and unreachable swarm timeout
+        // 5. Watchdog for connection maintenance, stalled piece recovery, and unreachable/stalled swarm timeout
         watchdogJob = scope.launch(Dispatchers.IO) {
+            var lastProgress = metadataExchange.getProgress()
+            var lastProgressAtMs = startedAtMs
             while (isActive && isRunning.get() && !isResolved.get()) {
-                delay(1000L)
+                val hasActivePeers = activeConnections.isNotEmpty()
+                delay(if (hasActivePeers) 1500L else 2000L)
+                if (!isRunning.get() || isResolved.get()) break
                 triggerConnect()
                 dispatchWorkToIdlePeers()
 
+                val currentProgress = metadataExchange.getProgress()
+                val nowMs = System.currentTimeMillis()
+                if (currentProgress > lastProgress) {
+                    lastProgress = currentProgress
+                    lastProgressAtMs = nowMs
+                }
+
                 if (metadataTimeoutMs > 0L) {
-                    val elapsed = System.currentTimeMillis() - startedAtMs
-                    if (elapsed >= metadataTimeoutMs &&
-                        activeConnections.isEmpty() &&
-                        metadataExchange.getProgress() == 0f
-                    ) {
-                        Lg.w(LogCategory.METAINFO, "Magnet metadata fetch timed out after ${elapsed / 1000}s with 0 reachable peers for ${torrentId.hex}")
+                    val elapsed = nowMs - startedAtMs
+                    val stalledFor = nowMs - lastProgressAtMs
+                    val noProgressTimeout = currentProgress == 0f && elapsed >= metadataTimeoutMs
+                    val stalledPartialTimeout = currentProgress > 0f && stalledFor >= metadataTimeoutMs
+                    if (noProgressTimeout || stalledPartialTimeout) {
+                        Lg.w(
+                            LogCategory.METAINFO,
+                            "Magnet metadata fetch timed out after ${elapsed / 1000}s (progress=${(currentProgress * 100).toInt()}%, activePeers=${activeConnections.size})"
+                        )
                         stop()
-                        onFailed?.invoke("No reachable peers or trackers returned metadata after ${metadataTimeoutMs / 1000}s. The swarm may be offline or blocked.")
+                        onFailed?.invoke(
+                            "Could not retrieve metadata after ${metadataTimeoutMs / 1000}s. The swarm may be offline, blocked, or have no metadata peers."
+                        )
                         return@launch
                     }
                 }

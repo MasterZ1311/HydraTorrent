@@ -44,6 +44,44 @@ class HydraTorrentApplication : Application() {
     lateinit var batteryMonitor: com.hydratorrent.core.device.BatteryMonitor
         private set
 
+    /** Guards against background resurrection after user clears app from Recents or taps Exit. */
+    @Volatile
+    var isShuttingDown: Boolean = false
+
+    fun clearShutdownFlag() {
+        isShuttingDown = false
+    }
+
+    /**
+     * Cleanly saves fast-resume snapshots, cancels metadata fetches, pauses all active sessions
+     * in memory and in Room DB, stops network sockets (DHT/LPD/TCP), and stops the foreground service.
+     */
+    fun shutdownAppForExit() {
+        isShuttingDown = true
+        for (session in torrentEngine.activeSessionsFlow.value) {
+            if (session.pieceManager.completedPiecesCount > 0) {
+                com.hydratorrent.data.storage.FastResumeManager.save(
+                    com.hydratorrent.data.storage.FastResumeData(
+                        infoHash = session.metadata.torrentId.hex,
+                        isComplete = session.pieceManager.isComplete(),
+                        completedPieces = session.pieceManager.completedPiecesCount,
+                        totalPieces = session.metadata.piecesCount,
+                        verifiedBytes = session.pieceManager.verifiedBytes,
+                        totalBytes = session.metadata.totalLength,
+                        bitfield = session.pieceManager.ourBitfield.bytes.clone()
+                    )
+                )
+            }
+        }
+        torrentEngine.pauseAllForExit()
+        appScope.launch(Dispatchers.IO) {
+            try {
+                torrentRepository.persistPausedStatesForExit()
+            } catch (_: Throwable) {}
+        }
+        TorrentDownloadService.stop(this)
+    }
+
     override fun onCreate() {
         super.onCreate()
 
@@ -68,6 +106,8 @@ class HydraTorrentApplication : Application() {
             context = this
         )
         torrentEngine.setWifiOnlyMode(settingsRepository.settings.value.wifiOnly)
+        torrentEngine.setLpdEnabled(settingsRepository.settings.value.enableLpd)
+        torrentEngine.setAutoStopOnComplete(settingsRepository.settings.value.autoStopOnComplete)
 
         torrentRepository = TorrentRepository(this, torrentEngine, appScope, settingsRepository)
 
@@ -128,6 +168,20 @@ class HydraTorrentApplication : Application() {
             var accumulatedUp = 0L
             var ticks = 0
             while (isActive) {
+                val hasActive = torrentEngine.activeSessionsFlow.value.any { it.state.value.isActive }
+                if (!hasActive) {
+                    if (accumulatedDown > 0) {
+                        settingsRepository.addLifetimeDownloaded(accumulatedDown)
+                        accumulatedDown = 0L
+                    }
+                    if (accumulatedUp > 0) {
+                        settingsRepository.addLifetimeUploaded(accumulatedUp)
+                        accumulatedUp = 0L
+                    }
+                    ticks = 0
+                    delay(5000L)
+                    continue
+                }
                 delay(1000L)
                 val downSpeed = torrentEngine.totalDownloadSpeedBps.value
                 val upSpeed = torrentEngine.totalUploadSpeedBps.value
@@ -156,6 +210,7 @@ class HydraTorrentApplication : Application() {
                 .distinctUntilChanged { old, new ->
                     old.wifiOnly == new.wifiOnly &&
                     old.enableLpd == new.enableLpd &&
+                    old.autoStopOnComplete == new.autoStopOnComplete &&
                     old.uploadSpeedLimitBps == new.uploadSpeedLimitBps &&
                     old.downloadSpeedLimitBps == new.downloadSpeedLimitBps &&
                     old.maxActiveDownloads == new.maxActiveDownloads &&
@@ -173,6 +228,7 @@ class HydraTorrentApplication : Application() {
                 .collectLatest { s ->
                 torrentEngine.setWifiOnlyMode(s.wifiOnly)
                 torrentEngine.setLpdEnabled(s.enableLpd)
+                torrentEngine.setAutoStopOnComplete(s.autoStopOnComplete)
                 torrentEngine.setGlobalUploadLimit(s.uploadSpeedLimitBps)
                 torrentEngine.updateDefaultMaxPeerConnections(s.maxPeerConnections)
                 torrentEngine.updateGovernorConfig(
@@ -232,7 +288,7 @@ class HydraTorrentApplication : Application() {
             }
                 .distinctUntilChanged()
                 .collectLatest { hasActive ->
-                    if (hasActive) {
+                    if (hasActive && !isShuttingDown) {
                         try {
                             TorrentDownloadService.start(this@HydraTorrentApplication)
                         } catch (e: Exception) {

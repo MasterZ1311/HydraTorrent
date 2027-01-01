@@ -647,6 +647,52 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
+                            Text("Stop When Download Completes", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text(
+                                "Disconnect peers and stop automatically when finished to save battery and prevent heat",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = settings.autoStopOnComplete,
+                            onCheckedChange = {
+                                settingsRepository.updateSettings(settings.copy(autoStopOnComplete = it))
+                            }
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
+                            Text("Stop When Cleared From Recents", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text(
+                                "Turn off active downloads, notifications, and network sockets when you swipe HydraTorrent away",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = settings.stopWhenClearedFromRecents,
+                            onCheckedChange = {
+                                settingsRepository.updateSettings(settings.copy(stopWhenClearedFromRecents = it))
+                            }
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
                             Text("Keep Screen Awake", fontSize = 14.sp, fontWeight = FontWeight.Medium)
                             Text(
                                 "Prevent display from sleeping during downloads",
@@ -660,6 +706,19 @@ fun SettingsScreen(
                                 settingsRepository.updateSettings(settings.copy(keepScreenAwake = it))
                             }
                         )
+                    }
+
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = {
+                            val app = context.applicationContext as? com.hydratorrent.HydraTorrentApplication
+                            app?.shutdownAppForExit()
+                            (context as? android.app.Activity)?.finishAndRemoveTask()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                    ) {
+                        Text("Stop All Transfers & Exit App", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
