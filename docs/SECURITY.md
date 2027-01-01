@@ -2,7 +2,7 @@
 
 **App Name:** HydraTorrent (Android package `com.nutorrent`)  
 **Specification Version:** v1.0.5  
-**Package:** `com.nutorrent.*`  
+**Package:** `com.hydratorrent.*`
 
 ---
 

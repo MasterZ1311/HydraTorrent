@@ -1,0 +1,152 @@
+name: HydraTorrent Protected Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      expected_version_name:
+        description: "Expected versionName (e.g. 1.0.5)"
+        required: true
+        type: string
+      expected_version_code:
+        description: "Expected versionCode (monotonic integer, e.g. 8)"
+        required: true
+        type: string
+      expected_cert_sha256:
+        description: "Expected signing cert SHA-256 hex (no colons, lowercase)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hydratorrent-protected-release
+  cancel-in-progress: false
+
+jobs:
+  signed-release:
+    name: Build & Verify Signed Release
+    runs-on: ubuntu-latest
+    environment: production-release
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: 'temurin'
+          java-version: '25'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x gradlew
+
+      - name: Validate release metadata and signing secrets (fail closed)
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${KEYSTORE_BASE64:-}" || -z "${KEYSTORE_PASSWORD:-}" || -z "${KEY_ALIAS:-}" || -z "${KEY_PASSWORD:-}" ]]; then
+            echo "::error::Missing required signing secrets. Aborting (fail closed)."
+            exit 1
+          fi
+          ACTUAL_APP_ID=$(grep -E 'applicationId\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          ACTUAL_VER_NAME=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          ACTUAL_VER_CODE=$(grep -E 'versionCode\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*=\s*([0-9]+).*/\1/')
+          if [[ "$ACTUAL_APP_ID" != "com.nutorrent" ]]; then
+            echo "::error::Unexpected applicationId '$ACTUAL_APP_ID' (must remain com.nutorrent)."
+            exit 1
+          fi
+          if [[ "$ACTUAL_VER_NAME" != "${{ inputs.expected_version_name }}" ]]; then
+            echo "::error::versionName mismatch: build='$ACTUAL_VER_NAME' expected='${{ inputs.expected_version_name }}'"
+            exit 1
+          fi
+          if [[ "$ACTUAL_VER_CODE" != "${{ inputs.expected_version_code }}" ]]; then
+            echo "::error::versionCode mismatch: build='$ACTUAL_VER_CODE' expected='${{ inputs.expected_version_code }}'"
+            exit 1
+          fi
+          echo "Validated com.nutorrent $ACTUAL_VER_NAME ($ACTUAL_VER_CODE)."
+
+      - name: Decode signing keystore to ephemeral runner path
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+          chmod 600 "$RUNNER_TEMP/release.jks"
+
+      - name: Run Unit Tests & Lint
+        run: ./gradlew testDebugUnitTest lintDebug --continue
+
+      - name: Build Signed Release APK & AAB (requireReleaseSigning)
+        shell: bash
+        env:
+          KEYSTORE_FILE: ${{ runner.temp }}/release.jks
+          KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease bundleRelease -PrequireReleaseSigning
+
+      - name: Verify APK signature, signer continuity, AAB jarsigner, and generate manifest
+        shell: bash
+        env:
+          EXPECTED_CERT: ${{ inputs.expected_cert_sha256 }}
+        run: |
+          set -euo pipefail
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n1)
+          APK="app/build/outputs/apk/release/app-release.apk"
+          AAB="app/build/outputs/bundle/release/app-release.aab"
+          "$APKSIGNER" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/apksigner.txt"
+          ACTUAL_CERT=$(grep -i 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/apksigner.txt" | awk '{print tolower($NF)}' | tr -d ':')
+          EXPECTED_NORM=$(echo "$EXPECTED_CERT" | tr '[:upper:]' '[:lower:]' | tr -d ':')
+          if [[ "$ACTUAL_CERT" != "$EXPECTED_NORM" ]]; then
+            echo "::error::Signer SHA-256 mismatch! actual=$ACTUAL_CERT expected=$EXPECTED_NORM"
+            exit 1
+          fi
+          jarsigner -verify "$AAB" > /dev/null
+          mkdir -p dist/public dist/private
+          cp "$APK" dist/public/hydratorrent-stable.apk
+          cp "$AAB" dist/private/hydratorrent-${{ inputs.expected_version_name }}.aab
+          cp app/build/outputs/mapping/release/mapping.txt dist/private/mapping-${{ inputs.expected_version_name }}.txt
+          APK_SIZE=$(stat -c%s dist/public/hydratorrent-stable.apk)
+          APK_SHA=$(sha256sum dist/public/hydratorrent-stable.apk | awk '{print $1}')
+          {
+            echo "applicationId=com.nutorrent"
+            echo "versionName=${{ inputs.expected_version_name }}"
+            echo "versionCode=${{ inputs.expected_version_code }}"
+            echo "minSdk=26"
+            echo "apkFile=hydratorrent-stable.apk"
+            echo "apkBytes=$APK_SIZE"
+            echo "apkSha256=$APK_SHA"
+            echo "certSha256=$ACTUAL_CERT"
+            echo "commitSha=${GITHUB_SHA}"
+          } > dist/public/release-metadata.txt
+          sha256sum dist/public/hydratorrent-stable.apk > dist/public/SHA256SUMS.txt
+
+      - name: Upload Signed Release APK (manual review before publishing)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: signed-release-public-staging
+          path: dist/public/
+          retention-days: 14
+
+      - name: Upload Private Bundle & R8 Mapping
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: signed-release-private-bundle-and-mapping
+          path: dist/private/
+          retention-days: 14
+
+      - name: Wipe ephemeral keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"

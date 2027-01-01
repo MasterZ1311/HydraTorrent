@@ -7,13 +7,16 @@ on:
     branches: [ main, master, MZ-Main ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build-and-test:
-    name: Build & Verify
+    name: Build & Verify (Debug / Unsigned)
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -39,24 +42,23 @@ jobs:
       - name: Run Android Lint
         run: ./gradlew lintDebug
 
-      - name: Build Debug APK
+      - name: Build Debug APK (test-only)
         run: ./gradlew assembleDebug
 
-      - name: Build Release APK
-        run: ./gradlew assembleRelease
+      - name: Build Unsigned Release Compilation Check (no signing secrets)
+        run: ./gradlew assembleRelease bundleRelease
         env:
           KEYSTORE_FILE: ""
           KEYSTORE_PASSWORD: ""
           KEY_ALIAS: ""
           KEY_PASSWORD: ""
 
-      - name: Build Release App Bundle (AAB)
-        run: ./gradlew bundleRelease
-        env:
-          KEYSTORE_FILE: ""
-          KEYSTORE_PASSWORD: ""
-          KEY_ALIAS: ""
-          KEY_PASSWORD: ""
+      - name: Label Unsigned & Debug Artifacts
+        run: |
+          mkdir -p ci-artifacts/debug-test ci-artifacts/unsigned-check
+          cp app/build/outputs/apk/debug/app-debug.apk ci-artifacts/debug-test/hydratorrent-debug-test.apk
+          cp app/build/outputs/apk/release/app-release-unsigned.apk ci-artifacts/unsigned-check/hydratorrent-unsigned-DO-NOT-INSTALL.apk 2>/dev/null || true
+          (cd ci-artifacts/debug-test && sha256sum * > SHA256SUMS.txt) || true
 
       - name: Upload Test Reports
         if: always()
@@ -74,10 +76,18 @@ jobs:
           path: app/build/reports/lint-results-debug.*
           retention-days: 7
 
-      - name: Upload Build Artifacts (APKs)
+      - name: Upload Debug Test APK (NOT a release)
         if: success()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: apk-artifacts
-          path: app/build/outputs/apk/**/*.apk
-          retention-days: 14
+          name: debug-test-apk-not-release
+          path: ci-artifacts/debug-test/
+          retention-days: 7
+
+      - name: Upload Unsigned Release Check (NOT for users)
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: unsigned-release-check-do-not-install
+          path: ci-artifacts/unsigned-check/
+          retention-days: 7

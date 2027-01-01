@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>HydraTorrent — Install for Android</title>
+  <meta name="description" content="Ad-free Android torrent client. Download the signed APK, verify its SHA-256 fingerprint, and review privacy details." />
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #fffbf5;
+      --surface: #ffffff;
+      --text: #22131d;
+      --muted: #5d4a57;
+      --accent: #580e43;
+      --accent-text: #ffffff;
+      --border: #e4d8df;
+      --warn-bg: #fff4e0;
+      --warn-text: #5f3c00;
+      --code-bg: #f4edf1;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #120911;
+        --surface: #1e101c;
+        --text: #f7eef3;
+        --muted: #cbb8c4;
+        --accent: #fec81d;
+        --accent-text: #22131d;
+        --border: #3a2335;
+        --warn-bg: #2f2308;
+        --warn-text: #ffd875;
+        --code-bg: #281725;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    main {
+      max-width: 680px;
+      margin: 0 auto;
+      padding: 24px 16px 48px;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+    header img {
+      width: 56px;
+      height: 56px;
+      border-radius: 14px;
+    }
+    h1 { margin: 0; font-size: 1.65rem; }
+    .subtitle { margin: 2px 0 0; color: var(--muted); font-size: 0.95rem; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+      margin-bottom: 16px;
+    }
+    .cta {
+      display: inline-block;
+      width: 100%;
+      text-align: center;
+      background: var(--accent);
+      color: var(--accent-text);
+      font-weight: 700;
+      text-decoration: none;
+      padding: 14px 18px;
+      border-radius: 10px;
+      font-size: 1rem;
+    }
+    .cta:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
+    .meta {
+      margin: 12px 0 0;
+      padding: 0;
+      list-style: none;
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+    .meta li { margin: 4px 0; }
+    code {
+      background: var(--code-bg);
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-size: 0.85em;
+      word-break: break-all;
+    }
+    .warn {
+      background: var(--warn-bg);
+      color: var(--warn-text);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 0.9rem;
+      margin-top: 12px;
+    }
+    h2 { margin: 0 0 10px; font-size: 1.15rem; }
+    ul { margin: 6px 0 0; padding-left: 20px; }
+    li { margin: 5px 0; }
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.85rem;
+      margin-top: 24px;
+    }
+    a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <img src="assets/logo-512.png" alt="HydraTorrent logo" width="56" height="56" />
+      <div>
+        <h1>HydraTorrent</h1>
+        <p class="subtitle">Ad-free Android torrent client &middot; Android 8.0+</p>
+      </div>
+    </header>
+
+    <section class="card" aria-labelledby="install-heading">
+      <h2 id="install-heading">Install the latest signed APK</h2>
+      <a class="cta" href="https://github.com/MasterZ1311/HydraTorrent/releases/latest">Download latest signed release (v1.0.4, build 7)</a>
+      <ul class="meta">
+        <li><strong>Application ID:</strong> <code>com.nutorrent</code> (preserved for seamless upgrades)</li>
+        <li><strong>Minimum Android:</strong> Android 8.0 (API 26)</li>
+        <li><strong>Signing certificate SHA-256:</strong><br /><code>94e39c4b96b8f50c7efd879c7246991812c28d30145e64961cb1e92b6accb906</code></li>
+        <li><strong>Google Play:</strong> Listing not yet confirmed live.</li>
+      </ul>
+      <div class="warn">
+        Install only signed releases from GitHub Releases. Workflow artifacts in GitHub Actions require sign-in and are debug or unsigned test builds only.
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="update-heading">
+      <h2 id="update-heading">Updating &amp; troubleshooting</h2>
+      <ul>
+        <li><strong>Upgrading:</strong> Open the new signed APK and tap Update. Existing transfers, preferences, folders, shortcuts, and the Quick Settings tile are preserved.</li>
+        <li><strong>"App not installed":</strong> Check that your installed copy is not a debug/unsigned test build with a different signature.</li>
+        <li><strong>BitTorrent v2 magnets:</strong> Full BEP 52 downloading is not supported yet; v2-only magnets fail immediately with an explanation.</li>
+        <li><strong>Android 15+ background pauses:</strong> Android limits <code>dataSync</code> foreground services to ~6 hours of background runtime. Open the app to resume cleanly.</li>
+      </ul>
+    </section>
+
+    <section class="card" aria-labelledby="privacy-heading">
+      <h2 id="privacy-heading">Privacy summary</h2>
+      <ul>
+        <li>No ads, no analytics SDKs, no accounts, and no telemetry.</li>
+        <li>Peer connections use unencrypted TCP; your IP address is visible to swarm peers and trackers.</li>
+        <li>Private torrents (BEP 27) are isolated from DHT, PEX, LPD, and fallback/community trackers.</li>
+        <li>On launch, public tracker lists are fetched over HTTPS with no device identifiers sent.</li>
+      </ul>
+      <p style="margin:10px 0 0;font-size:0.9rem;">
+        <a href="https://github.com/MasterZ1311/HydraTorrent/blob/MZ-Main/PRIVACY_POLICY.md">Full Privacy Policy</a>
+        &middot;
+        <a href="https://github.com/MasterZ1311/HydraTorrent/blob/MZ-Main/docs/SECURITY.md">Security Architecture</a>
+      </p>
+    </section>
+
+    <footer>
+      Apache 2.0 &middot; <a href="https://github.com/MasterZ1311/HydraTorrent">Source on GitHub</a>
+    </footer>
+  </main>
+</body>
+</html>

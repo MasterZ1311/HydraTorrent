@@ -3,7 +3,7 @@
 **App Name:** HydraTorrent (Android package `com.nutorrent`)  
 **Client Identifier:** `-NU1000-`  
 **Specification Version:** v1.0.5 (build 8)  
-**Package:** `com.nutorrent.*`  
+**Package:** `com.hydratorrent.*`
 
 ---
 
@@ -21,7 +21,7 @@
                                       │ User Intents / StateFlow Subscriptions
 ┌─────────────────────────────────────▼─────────────────────────────────────┐
 │                          Application & Data Layer                         │
-│   TorrentRepository  •  SettingsRepository  •  NuTorrentDatabase (Room v6)    │
+│   TorrentRepository  •  SettingsRepository  •  HydraTorrentDatabase (Room v6)    │
 │   NetworkConnectivityObserver  •  BatteryMonitor  •  DownloadScheduler    │
 │   FileOpener (FileProvider integration for media/file execution & sharing)│
 └─────────────────────────────────────┬─────────────────────────────────────┘
@@ -59,7 +59,7 @@
 
 ## 2. Layer Boundaries & Modules
 
-### 2.1 Domain & Core (`com.nutorrent.core.*`)
+### 2.1 Domain & Core (`com.hydratorrent.core.*`)
 - **Domain Models**:
   - `TorrentId`: Strongly-typed 20-byte SHA-1 info-hash wrapper with hex encoding/decoding.
   - `TorrentMetadata`: Immutable metainfo containing piece hashes, file mappings, piece size, total length, announce URLs, and private flags.
@@ -74,8 +74,8 @@
   - Dispatches `Intent.ACTION_VIEW` and `Intent.ACTION_SEND` (Share) intents with `FLAG_GRANT_READ_URI_PERMISSION`, allowing third-party media players and file managers to read completed downloads directly.
 - **Structured Logging (`Lg.kt`)**: Structured, categorized logging tagged by subsystem (`PEER`, `PIECE`, `TRACKER`, `DHT`, `STORAGE`, `ENGINE`, `SERVICE`, `NETWORK`).
 
-### 2.2 Application & Data Layer (`com.nutorrent.data.*`)
-- **Room Database (`NuTorrentDatabase.kt`)**:
+### 2.2 Application & Data Layer (`com.hydratorrent.data.*`)
+- **Room Database (`HydraTorrentDatabase.kt`)**:
   - Entity schema version: **v6** (`nutorrent.db`).
   - `TorrentEntity`: Persists info-hash, name, size, piece length, raw metainfo bytes, destination path, state, magnet flag, category, sequential setting, last error, completed pieces, verified bytes, and completion flag.
   - `TorrentFileEntity`: Per-file relative path, length, and priority settings.
@@ -91,7 +91,7 @@
   - Combines database updates, session progress flows, and metadata fetcher states into a unified `Flow<List<TorrentUiModel>>`.
   - Handles addition of `.torrent` files and `magnet:` links, state transitions (pause, resume, force recheck, queue move, delete).
 
-### 2.3 Storage Engine (`com.nutorrent.data.storage.*`)
+### 2.3 Storage Engine (`com.hydratorrent.data.storage.*`)
 - **Dual Backends**: `FileTorrentStorage` (direct filesystem) and `DocumentFileTorrentStorage` (Android SAF `content://` trees), paired with `BoundaryPartStore` so boundary pieces spanning deselected files verify and seed accurately without writing unwanted files.
 - **Multi-File Byte Boundary Mapping**:
   - Maps global torrent byte offsets `[offset, offset + length)` across multiple discrete target files.
@@ -105,7 +105,7 @@
 - **Fast Recheck Engine**:
   - Verifies existing pieces via parallel SHA-1 hashing, skipping non-existent or empty files.
 
-### 2.4 Torrent Engine Subsystem (`com.nutorrent.torrent.*`)
+### 2.4 Torrent Engine Subsystem (`com.hydratorrent.torrent.*`)
 - **`TorrentEngine`**:
   - Top-level supervisor controlling global lifecycle, background subsystems (DHT, LPD, Governor, Incoming Server, UPnP), and session registries.
   - Manages active download queue, applying settings for max active downloads and seeds.
@@ -148,9 +148,9 @@ Each active torrent is managed by an isolated `TorrentSession`:
 - **`SpeedCalculator`**: Sliding-window bitrate calculator producing smoothed download/upload speeds and accurate ETA estimates.
 
 ### 2.6 Background Service & Hardware Observers
-- **`TorrentDownloadService` & `NuTorrentTileService`**:
+- **`TorrentDownloadService` & `HydraTorrentTileService`**:
   - Android Foreground Service (`dataSync` type, `stopWithTask="false"`) with `InboxStyle` ongoing progress, `Open`/`Share` completion actions, dedicated `nutorrent_errors` alert channel, swipe-repost protection, and Android 15 `onTimeout` handling.
-  - `NuTorrentTileService` exposes a 1-tap Quick Settings Tile alongside 4 static `shortcuts.xml` launcher shortcuts and Predictive Back support.
+  - `HydraTorrentTileService` exposes a 1-tap Quick Settings Tile alongside 4 static `shortcuts.xml` launcher shortcuts and Predictive Back support.
   - Exposes interactive notification actions (`ACTION_PAUSE_ALL`, `ACTION_RESUME_ALL`, `ACTION_STOP`).
 - **`NetworkConnectivityObserver`**:
   - Listens to Android `ConnectivityManager` callbacks.

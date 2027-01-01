@@ -17,7 +17,7 @@
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <application
-        android:name=".NuTorrentApplication"
+        android:name=".HydraTorrentApplication"
         android:largeHeap="true"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -29,21 +29,13 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:enableOnBackInvokedCallback="true"
-        android:theme="@style/Theme.NuTorrent">
+        android:theme="@style/Theme.HydraTorrent">
 
         <activity
             android:name=".ui.MainActivity"
             android:exported="true"
-            android:theme="@style/Theme.NuTorrent"
+            android:theme="@style/Theme.HydraTorrent"
             android:windowSoftInputMode="adjustResize">
-            <meta-data
-                android:name="android.app.shortcuts"
-                android:resource="@xml/shortcuts" />
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-
             <!-- Magnet URI Handler -->
             <intent-filter tools:ignore="AppLinkUrlError">
                 <action android:name="android.intent.action.VIEW" />
@@ -102,6 +94,20 @@
             </intent-filter>
         </activity>
 
+        <!-- Preserve the launcher component and pinned shortcuts across upgrades. -->
+        <activity-alias
+            android:name="com.nutorrent.ui.MainActivity"
+            android:exported="true"
+            android:targetActivity=".ui.MainActivity">
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
         <service
             android:name=".service.TorrentDownloadService"
             android:enabled="true"
@@ -110,7 +116,7 @@
             android:foregroundServiceType="dataSync" />
 
         <service
-            android:name=".service.NuTorrentTileService"
+            android:name="com.nutorrent.service.NuTorrentTileService"
             android:exported="true"
             android:label="@string/qs_tile_label"
             android:icon="@drawable/ic_notification"

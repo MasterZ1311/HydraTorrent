@@ -1,11 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Refresh the HydraTorrent mark across the launcher, notifications, Quick Settings, in-app artwork, and documentation.
+- Introduce Royal Plum and Ivory themes with gold transfer accents, with OLED and Material You options.
+- Collapse live telemetry by default, clarify file and magnet entry, retain detail tabs across rotation, and move appearance controls to the top of Settings.
+- Move source packages to `com.hydratorrent` while retaining the Android application ID and existing storage and notification identifiers.
+
 ## v1.0.5 (versionCode 8)
 
 ### Rebrand & Visual Identity
 - **HydraTorrent Rebrand**: Renamed all user-visible branding, app labels, Quick Settings tile, notification defaults, HTTP `User-Agent` strings, UPnP port mapping description, BEP 10 client version (`HydraTorrent 1.0.5`), docs, tests, and CI workflow (`HydraTorrent CI`) to **HydraTorrent**. Preserved `applicationId = "com.nutorrent"`, Kotlin package `com.nutorrent`, Room DB (`nutorrent.db`), prefs, and the on-disk `"NuTorrent"` directory name for seamless upgrades.
 - **Moved Repository URL**: Updated `origin`, `README.md`, `PRIVACY_POLICY.md`, and `ReferralCommunityScreen` links to `https://github.com/MasterZ1311/HydraTorrent`.
-- **New Three-Headed Hydra Logo**: Replaced all launcher mipmaps (`mdpi`–`xxxhdpi`), adaptive foreground (`66dp` safe zone), `#000000` adaptive background, `ic_app_logo.png` (`512×512`), `docs/assets/logo-512.png`, and vectorized `evenOdd` monochrome (`ic_launcher_monochrome.xml`) and `24dp` notification (`ic_notification.xml`) icons (replacing the old Greek Nu vectors).
+- **New Three-Headed Hydra Logo**: Replaced all launcher mipmaps (`mdpi`–`xxxhdpi`), adaptive foreground (`66dp` safe zone), `#340128` adaptive background, `ic_app_logo.png` (`512×512`), `docs/assets/logo-512.png`, and vectorized `evenOdd` monochrome (`ic_launcher_monochrome.xml`) and `24dp` notification (`ic_notification.xml`) icons (replacing the old Greek Nu vectors).
 - **Showcase GIF**: Replaced `docs/assets/nutorrent-showcase.gif` with a reworked `840×473` Obsidian Electric showcase GIF (`docs/assets/hydratorrent-showcase.gif`) built via HyperFrames.
 
 ### UI/UX Elevation & Native Android OS Features

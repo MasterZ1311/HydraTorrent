@@ -3,7 +3,7 @@
 **App Name:** HydraTorrent (Android package `com.nutorrent`)  
 **Client Identifier:** `-NU1000-`  
 **Specification Version:** v1.0.5  
-**Package:** `com.nutorrent.torrent.metadata`, `com.nutorrent.torrent.dht`  
+**Package:** `com.hydratorrent.torrent.metadata`, `com.hydratorrent.torrent.dht`
 
 ---
 

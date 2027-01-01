@@ -8,7 +8,7 @@ plugins {
 }
 
 android {
-    namespace = "com.nutorrent"
+    namespace = "com.hydratorrent"
     compileSdk {
         version = release(37) {
             minorApiLevel = 2

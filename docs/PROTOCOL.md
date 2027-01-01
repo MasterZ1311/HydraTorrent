@@ -3,7 +3,7 @@
 **App Name:** HydraTorrent (Android package `com.nutorrent`)  
 **Client Identifier:** `-NU1000-` (Azureus-style; BEP 10 `v`: `HydraTorrent 1.0.5`)  
 **Specification Version:** v1.0.5 (build 8)  
-**Package:** `com.nutorrent.torrent.*`  
+**Package:** `com.hydratorrent.torrent.*`
 
 ---
 
@@ -46,7 +46,7 @@ Bencode is the serialization format used for `.torrent` metainfo files, tracker 
   - Maximum recursion nesting depth: **32 levels** (prevents `StackOverflowError`).
   - Maximum string allocation limit: **64 MiB**.
   - Strict validation: leading zeroes (`i03e`), negative zero (`i-0e`), empty integer strings (`ie`), and integer overflow trigger `BencodeException`.
-- **Implementation**: [`BencodeDecoder.kt`](../app/src/main/java/com/nutorrent/torrent/bencode/BencodeDecoder.kt), [`BencodeEncoder.kt`](../app/src/main/java/com/nutorrent/torrent/bencode/BencodeEncoder.kt).
+- **Implementation**: [`BencodeDecoder.kt`](../app/src/main/java/com/hydratorrent/torrent/bencode/BencodeDecoder.kt), [`BencodeEncoder.kt`](../app/src/main/java/com/hydratorrent/torrent/bencode/BencodeEncoder.kt).
 
 ### 3.2 Info Hash Extraction
 - Info hashes are 20-byte SHA-1 digests of the bencoded `info` dictionary.

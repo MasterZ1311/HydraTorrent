@@ -3,7 +3,7 @@
 **App Name:** HydraTorrent (Android package `com.nutorrent`)  
 **Client Identifier:** `-NU1000-`  
 **Specification Version:** v1.0.5 (build 8)  
-**Package:** `com.nutorrent`  
+**Package:** `com.hydratorrent`
 
 ---
 
@@ -13,7 +13,7 @@
 
 ### Technology Stack
 - **Language & Toolchain**: JDK 25, Kotlin `2.3.20` (AGP `9.5.3` built-in Kotlin), KSP `2.3.16`
-- **UI Framework**: Jetpack Compose (BOM `2026.12.00`) + Material 3 (Monochrome Hydra + Venom Emerald / Cool Alabaster / OLED True Black / Material You)
+- **UI Framework**: Jetpack Compose (BOM `2026.12.00`) + Material 3 (Royal Plum and Ivory / OLED True Black / Material You)
 - **Architecture**: MVVM + Clean Architecture + Repository Pattern
 - **Concurrency**: Kotlin Coroutines `1.11.0` & Flow (`StateFlow`, `ChannelFlow`, `SupervisorJob`)
 - **Persistence**: Android Room SQLite `2.8.5` (`nutorrent.db`, Schema **v6**) with automated migrations via KSP
@@ -29,7 +29,7 @@
 ## 2. Source Tree Layout
 
 ```
-app/src/main/java/com/nutorrent
+app/src/main/java/com/hydratorrent
 │
 ├── core
 │   ├── error          # AppError sealed hierarchy (InvalidTorrent, StorageFull, etc.)
@@ -37,11 +37,11 @@ app/src/main/java/com/nutorrent
 │   └── util           # FormatUtils, FileOpener (FileProvider integration), Lg (Structured Logger)
 │
 ├── data
-│   ├── database       # NuTorrentDatabase (v6), TorrentDao, TorrentEntity, FileEntity, TrackerEntity
+│   ├── database       # HydraTorrentDatabase (v6), TorrentDao, TorrentEntity, FileEntity, TrackerEntity
 │   ├── repository     # TorrentRepository, SettingsRepository
 │   └── storage        # FileTorrentStorage, DocumentFileTorrentStorage, BoundaryPartStore (15MB buffer)
 │
-├── service            # TorrentDownloadService (dataSync), NuTorrentTileService (Quick Settings Tile)
+├── service            # TorrentDownloadService (dataSync), HydraTorrentTileService (Quick Settings Tile)
 │
 ├── torrent
 │   ├── bencode        # BencodeDecoder, BencodeEncoder, BencodeElement
@@ -137,13 +137,13 @@ The database (`nutorrent.db`) manages torrent states, file trees, and tracker li
 | **v5** | Error Persistence | Added `lastError TEXT DEFAULT NULL` column |
 | **v6** | Fast-Resume Verification | Added `completedPieces`, `verifiedBytes`, and `isCompleted` columns |
 
-All migrations are declared in `NuTorrentDatabase.kt` and applied automatically upon database initialization.
+All migrations are declared in `HydraTorrentDatabase.kt` and applied automatically upon database initialization.
 
 ---
 
 ## 6. Structured Logging Subsystems
 
-Logging is routed through `com.nutorrent.core.util.Lg` with category filtering:
+Logging is routed through `com.hydratorrent.core.util.Lg` with category filtering:
 
 | Category | Typical Events |
 |:---|:---|
@@ -172,17 +172,17 @@ Logging is routed through `com.nutorrent.core.util.Lg` with category filtering:
 - `NetworkConnectivityObserver` monitors Wi-Fi vs. cellular connections via `ConnectivityManager.NetworkCallback`. When "Download on Wi-Fi Only" is toggled, transfers pause immediately on mobile data.
 
 ### Branding & Launcher Assets
-The **HydraTorrent** three-headed Hydra logo lives in:
-- `app/src/main/res/drawable-nodpi/ic_app_logo.png` (`512×512` black squircle badge for in-app branding & `AnimatedNuLogo`)
+The [Royal Crest master](assets/royal-crest.png) pairs ivory (`#FEF6E9`) and gold (`#FEC81D`) on plum (`#340128`). Android uses the following exports.
+- `app/src/main/res/drawable-nodpi/ic_app_logo.png` (`512×512` plum, ivory, and gold crest for in-app branding & `AnimatedHydraLogo`)
 - `app/src/main/res/mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher*.png` (legacy square, round, and adaptive `66dp`-safe foreground)
-- `app/src/main/res/drawable/ic_launcher_background.xml` (`#000000`)
-- `app/src/main/res/drawable/ic_launcher_monochrome.xml` & `ic_notification.xml` (`evenOdd` vector contours of the Hydra mark)
-- `docs/assets/logo-512.png` & `docs/assets/hydratorrent-showcase.gif` (README logo and `840×473` showcase animation)
+- `app/src/main/res/drawable/ic_launcher_background.xml` (`#340128`)
+- `app/src/main/res/drawable/ic_launcher_monochrome.xml` & `ic_notification.xml` (filled vector paths of the Hydra mark)
+- `docs/assets/logo-512.png` (README and 512 px listing artwork)
 
 ### Android System Integrations
-- `NuTorrentTileService` Quick Settings Tile (1-tap shade access).
+- `HydraTorrentTileService` Quick Settings Tile (1-tap shade access).
 - 4 static launcher shortcuts defined in `res/xml/shortcuts.xml`.
-- Predictive Back navigation and `VibrationEffect.Composition` LRA haptics (`NuHaptics`).
+- Predictive Back navigation and `VibrationEffect.Composition` LRA haptics (`HydraHaptics`).
 - `InboxStyle` ongoing progress notification with `Open`/`Share` completion actions and the `nutorrent_errors` alert channel.
 
 ### File Viewing, Sharing & Scoped Storage (`FileProvider`)
