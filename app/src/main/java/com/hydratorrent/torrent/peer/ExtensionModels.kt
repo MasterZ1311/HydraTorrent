@@ -14,7 +14,7 @@ data class ExtensionHandshake(
         EXTENSION_UT_PEX to ID_UT_PEX
     ),
     val metadataSize: Int? = null,
-    val clientVersion: String = "HydraTorrent 1.0.5",
+    val clientVersion: String = "HydraTorrent 1.0.6",
     val port: Int? = null,
     val requestQueueSize: Int? = null
 ) {
